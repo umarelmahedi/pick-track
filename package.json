@@ -1,0 +1,13 @@
+{
+  "name": "pick-track",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Offline-first picking order and shift tracker",
+  "author": "Umar Elmahedi",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

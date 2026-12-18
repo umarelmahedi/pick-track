@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pick Track</title>
+<meta name="author" content="Umar Elmahedi">
+<meta name="description" content="Offline-first picking order, shift, break, and downtime tracker.">
+<meta name="color-scheme" content="light dark">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#23360d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Pick Track">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <div class="brand"><img class="logo" src="logo.png" alt="Pick Track" onerror="this.parentNode.classList.add('nologo');this.remove()"><span>Pick Track</span></div>
+  <div class="daterow">
+    <input type="date" id="date" aria-label="Workday">
+    <button id="todayBtn" class="ghost">Today</button>
+  </div>
+</header>
+<main>
+<section id="tab-today">
+  <details id="heroSec" open>
+    <summary>Daily summary <span class="chip peek" id="heroChip"></span></summary>
+    <div id="hero"></div>
+  </details>
+  <details id="shift">
+    <summary>Target and working time <span id="sumStat"></span></summary>
+    <div class="sec">
+      <label>Daily target<input id="target" type="number" min="1" inputmode="numeric" autocomplete="off"></label>
+    </div>
+    <div class="sec">
+      <h3>Shift</h3>
+      <div class="shiftbtns"><button id="startShift" class="primary">Start shift</button><button id="endShift">Finish shift</button></div>
+      <button id="reopenBtn" class="reopen" hidden>Reopen shift (finished by mistake)</button>
+      <div class="times"><label>Start<input id="start" type="time"></label><label>Finish<input id="end" type="time"></label></div>
+      <p id="shiftNote" class="note"></p>
+    </div>
+    <div class="sec">
+      <label>Stores that cannot take four-sided cages <small>(optional)</small><input id="noFour" type="text" inputmode="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="e.g. 4521, 1200, 3307"></label>
+      <p class="note">Separate store numbers with commas. When you start an order for one of these stores, the app warns you to choose the right cage. The list is remembered for the next day.</p>
+    </div>
+    <div class="sec">
+      <div class="secHead"><h3>Breaks</h3><span id="breakTotal"></span></div>
+      <button id="breakBtn" class="breakbtn">Start break</button>
+      <ul id="breaks"></ul>
+    </div>
+    <div class="sec">
+      <div class="secHead"><h3>Downtime</h3><span id="downtimeTotal"></span></div>
+      <label>Reason <small>(optional)</small><input id="downtimeReason" type="text" maxlength="80" placeholder="e.g. Changing battery" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></label>
+      <button id="downtimeBtn" class="breakbtn">Start downtime</button>
+      <p class="note">Record battery changes or any other non-working time. Downtime is excluded from net working time and pieces per hour.</p>
+      <ul id="downtimes"></ul>
+    </div>
+  </details>
+  <div id="banner" class="banner" hidden><span id="bannerText"></span><button id="goRunning" hidden>Open running shift</button><button id="bannerStart" hidden>Start shift now</button><button id="bannerReopen" hidden>Reopen shift</button></div>
+  <details id="startSec">
+    <summary>Start new order <span class="chip" id="startChip"></span></summary>
+    <form id="addForm" autocomplete="off">
+      <label>Requested<input id="req" type="text" inputmode="numeric" pattern="[0-9]*" enterkeyhint="go" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></label>
+      <label>Store number <small>(optional)</small><input id="store" type="text" inputmode="numeric" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="e.g. 4521" maxlength="12"></label>
+      <div id="storeWarn" class="cagewarn" hidden><b>No four-sided cages</b><span id="storeWarnText"></span></div>
+      <button type="submit" class="primary">Start order</button>
+      <p id="err" role="alert"></p>
+      <p id="addNote" class="note"></p>
+    </form>
+  </details>
+  <details id="openSec">
+    <summary>Open order <span class="chip" id="openChip"></span></summary>
+    <div id="pick" class="off">
+      <div class="stateRow"><span class="state">ORDER OPEN</span><span id="pTimer" class="timer" aria-label="Elapsed order duration" title="Elapsed order duration">00:00</span></div>
+      <p id="pStarted" class="note"></p>
+      <div id="pWarn" class="cagewarn" hidden><b>NO FOUR-SIDED CAGES</b><span id="pWarnText"></span><label class="chk"><input type="checkbox" id="cageOk"> I have chosen the right cage</label></div>
+      <div class="live"><div><span>Requested</span><b id="pReq"></b></div><div><span>Total missing</span><b id="pMiss"></b></div><div><span>Remaining expected</span><b id="pRem"></b></div></div>
+      <p id="pNote" class="note"></p>
+      <div class="addrow"><input id="qty" type="text" inputmode="numeric" pattern="[0-9]*" placeholder="Missing qty" enterkeyhint="done" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"><button id="qAdd">Add</button></div>
+      <p id="pErr" role="alert"></p>
+      <ul id="entries"></ul>
+      <label class="wmsl">Store number <small>(optional)</small><input id="pStore" type="text" inputmode="numeric" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="e.g. 4521" maxlength="12"></label>
+      <label class="wmsl">WMS performance % <small>(optional, from the WMS)</small><input id="wms" type="text" inputmode="decimal" placeholder="e.g. 96.5" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></label>
+      <button id="confirm" class="primary">Complete Order</button>
+      <button id="cancel" class="del">Cancel order</button>
+    </div>
+  </details>
+  <details id="statsSec" open>
+    <summary>Statistics</summary>
+    <div id="stats"></div>
+  </details>
+  <details id="ordersSec" open>
+    <summary>Orders <span class="chip" id="count"></span></summary>
+    <details class="inner" id="importSec">
+      <summary>Import data from a file</summary>
+      <div class="pad">
+        <p class="note">Choose a CSV or text file, for example an orders CSV exported from this app, or lines like <b>25 3 96.5 4521</b> (requested, total missing, WMS %, store). The orders are added to the day shown above.</p>
+        <input type="file" id="importFile" accept=".csv,.txt,text/csv,text/plain">
+        <p id="importPreview" class="note"></p>
+        <label class="chk" id="keepDatesRow" hidden><input type="checkbox" id="keepDates"> Keep the dates from the file (restore a backup)</label>
+        <p id="importErr" role="alert"></p>
+        <button id="importGo" class="primary" disabled>Import orders</button>
+      </div>
+    </details>
+    <details class="inner" id="manualSec">
+      <summary>Add missed orders</summary>
+      <div class="pad">
+        <p class="note">One order per line: <b>requested</b>, then <b>total missing</b>, then an optional <b>WMS %</b>. Example: <b>25 3 96.5</b>. Leave the missing number out if nothing was missing. Orders are added to the day shown above.</p>
+        <textarea id="bulk" rows="5" placeholder="25 3 96.5&#10;40 0&#10;12 12" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
+        <p id="bulkErr" role="alert"></p>
+        <button id="bulkAdd" class="primary">Add orders to this day</button>
+      </div>
+    </details>
+    <ul id="list"></ul>
+  </details>
+</section>
+<section id="tab-history" hidden>
+  <details open><summary>Workdays</summary><div id="days"></div></details>
+  <details open><summary>Weeks</summary><div id="weeks"></div></details>
+</section>
+<section id="tab-reports" hidden>
+  <details id="repSec" open>
+    <summary>Daily report <span class="chip" id="repDate"></span></summary>
+    <div id="reportView"></div>
+    <div class="pad"><button id="copyBtn" class="primary">Copy summary</button></div>
+    <details class="inner"><summary>Text version</summary><div class="pad"><textarea id="report" readonly rows="14"></textarea></div></details>
+  </details>
+  <details id="expSec" open>
+    <summary>Export and backup</summary>
+    <div class="pad">
+      <div class="btns"><button id="csvOrders">Export orders CSV</button><button id="csvDays">Export daily totals CSV</button></div>
+      <div class="callout"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.2 7.7-8 9-4.8-1.3-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg><div><b>Keep a backup</b><p>Your records are saved on this device only. Export a CSV regularly so nothing is lost.</p></div></div>
+    </div>
+  </details>
+</section>
+<footer class="about" aria-label="App information">
+  <img class="logo2" src="logo.png" alt="Pick Track" onerror="this.remove()">
+  <div><span id="ver">Version 1.0.0</span><span>Developed by Umar Elmahedi</span></div>
+</footer>
+</main>
+<dialog id="dlg">
+  <form method="dialog" id="editForm" autocomplete="off">
+    <h2>Edit order</h2>
+    <label>Requested<input id="eReq" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></label>
+    <label>Total missing<input id="eMiss" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></label>
+    <label>Store number <small>(optional)</small><input id="eStore" type="text" inputmode="numeric" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" maxlength="12"></label>
+    <label>WMS performance % <small>(optional)</small><input id="eWms" type="text" inputmode="decimal" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></label>
+    <p id="eErr" role="alert"></p>
+    <div class="btns"><button type="button" id="eCancel">Cancel</button><button type="submit" class="primary">Save changes</button></div>
+  </form>
+</dialog>
+<nav>
+  <button data-tab="today" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h9"/></svg><span>Today</span></button>
+  <button data-tab="history"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>History</span></button>
+  <button data-tab="reports"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg><span>Reports</span></button>
+</nav>
+<div id="toast" role="status"></div>
+<script src="app.js"></script>
+</body>
+</html>
