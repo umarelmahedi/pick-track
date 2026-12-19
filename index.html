@@ -31,28 +31,32 @@
     <summary>Daily summary <span class="chip peek" id="heroChip"></span></summary>
     <div id="hero"></div>
   </details>
+  <div id="breakSuggestion" class="banner break-suggestion" role="status" aria-live="polite" hidden>
+    <div><b>Break reminder</b><p id="breakSuggestionText"></p><p id="breakSuggestionError" role="alert"></p></div>
+    <div class="suggestion-actions"><button id="suggestBreakStart" class="primary" type="button">Start break</button><button id="dismissBreakSuggestion" type="button">Dismiss for today</button></div>
+  </div>
   <details id="shift">
     <summary>Target and working time <span id="sumStat"></span></summary>
-    <div class="sec">
+    <div class="sec target-panel">
       <label>Daily target<input id="target" type="number" min="1" inputmode="numeric" autocomplete="off"></label>
     </div>
-    <div class="sec">
+    <div class="sec shift-panel">
       <h3>Shift</h3>
       <div class="shiftbtns"><button id="startShift" class="primary">Start shift</button><button id="endShift">Finish shift</button></div>
       <button id="reopenBtn" class="reopen" hidden>Reopen shift (finished by mistake)</button>
       <div class="times"><label>Start<input id="start" type="time"></label><label>Finish<input id="end" type="time"></label></div>
       <p id="shiftNote" class="note"></p>
     </div>
-    <div class="sec">
+    <div class="sec stores-panel">
       <label>Stores that cannot take four-sided cages <small>(optional)</small><input id="noFour" type="text" inputmode="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="e.g. 4521, 1200, 3307"></label>
       <p class="note">Separate store numbers with commas. When you start an order for one of these stores, the app warns you to choose the right cage. The list is remembered for the next day.</p>
     </div>
-    <div class="sec">
+    <div class="sec break-panel">
       <div class="secHead"><h3>Breaks</h3><span id="breakTotal"></span></div>
       <button id="breakBtn" class="breakbtn">Start break</button>
       <ul id="breaks"></ul>
     </div>
-    <div class="sec">
+    <div class="sec downtime-panel">
       <div class="secHead"><h3>Downtime</h3><span id="downtimeTotal"></span></div>
       <label>Reason <small>(optional)</small><input id="downtimeReason" type="text" maxlength="80" placeholder="e.g. Changing battery" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></label>
       <button id="downtimeBtn" class="breakbtn">Start downtime</button>
@@ -95,24 +99,18 @@
   </details>
   <details id="ordersSec" open>
     <summary>Orders <span class="chip" id="count"></span></summary>
-    <details class="inner" id="importSec">
-      <summary>Import data from a file</summary>
-      <div class="pad">
-        <p class="note">Choose a CSV or text file, for example an orders CSV exported from this app, or lines like <b>25 3 96.5 4521</b> (requested, total missing, WMS %, store). The orders are added to the day shown above.</p>
-        <input type="file" id="importFile" accept=".csv,.txt,text/csv,text/plain">
-        <p id="importPreview" class="note"></p>
-        <label class="chk" id="keepDatesRow" hidden><input type="checkbox" id="keepDates"> Keep the dates from the file (restore a backup)</label>
-        <p id="importErr" role="alert"></p>
-        <button id="importGo" class="primary" disabled>Import orders</button>
-      </div>
-    </details>
     <details class="inner" id="manualSec">
       <summary>Add missed orders</summary>
-      <div class="pad">
-        <p class="note">One order per line: <b>requested</b>, then <b>total missing</b>, then an optional <b>WMS %</b>. Example: <b>25 3 96.5</b>. Leave the missing number out if nothing was missing. Orders are added to the day shown above.</p>
-        <textarea id="bulk" rows="5" placeholder="25 3 96.5&#10;40 0&#10;12 12" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
+      <div class="pad manual-content">
+        <p class="note">Add orders you completed but forgot to record. Enter one order per line; they will be saved to the selected workday.</p>
+        <div class="manual-guide">
+          <span class="manual-guide-label">LINE FORMAT</span>
+          <code>Requested   Missing   WMS %   Store</code>
+          <p>Store is optional. Use <b>-</b> when WMS is unknown but you want to enter a store. Leading zeros in store numbers are kept.</p>
+        </div>
+        <textarea id="bulk" rows="4" placeholder="25 3 96.5 4521&#10;40 0 - 07123&#10;12 1" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="Missed orders, one per line"></textarea>
         <p id="bulkErr" role="alert"></p>
-        <button id="bulkAdd" class="primary">Add orders to this day</button>
+        <button id="bulkAdd" class="primary">Add missed orders to this day</button>
       </div>
     </details>
     <ul id="list"></ul>
@@ -131,11 +129,73 @@
   </details>
   <details id="expSec" open>
     <summary>Export and backup</summary>
-    <div class="pad">
-      <div class="btns"><button id="csvOrders">Export orders CSV</button><button id="csvDays">Export daily totals CSV</button></div>
-      <div class="callout"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.2 7.7-8 9-4.8-1.3-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg><div><b>Keep a backup</b><p>Your records are saved on this device only. Export a CSV regularly so nothing is lost.</p></div></div>
+    <div class="pad backup-content">
+      <p class="note backup-intro">Keep a copy of your complete Pick Track data so you can restore it on this device later.</p>
+      <div class="backup-block backup-export">
+        <div class="backup-block-title">
+          <span class="backup-mark" aria-hidden="true">CSV</span>
+          <div><h3>Download a full backup</h3><p>Includes orders, workdays, shift and break times, downtime, settings, and any open order.</p></div>
+        </div>
+        <button id="backupExport" class="primary">Download backup CSV</button>
+      </div>
+      <div class="backup-block backup-restore">
+        <div class="backup-block-title">
+          <span class="backup-mark restore-mark" aria-hidden="true">RESTORE</span>
+          <div><h3>Restore from a backup</h3><p>Select a Pick Track backup CSV to preview its contents before restoring.</p></div>
+        </div>
+        <p class="backup-warning">Restoring replaces all data currently saved in this app on this device. You will be asked to confirm before anything changes.</p>
+        <label class="backup-file">Choose backup CSV<input id="backupFile" type="file" accept=".csv,text/csv"></label>
+        <p id="backupPreview" class="backup-preview"></p>
+        <p id="backupError" role="alert"></p>
+        <button id="backupRestore" class="del" disabled>Restore and replace current data</button>
+      </div>
+      <p class="backup-local note">Your records are saved on this device only. Store downloaded backups somewhere safe.</p>
     </div>
   </details>
+</section>
+<section id="tab-settings" hidden>
+  <div class="settings-intro">
+    <span class="settings-eyebrow">PERSONAL</span>
+    <h2>Profile &amp; Settings</h2>
+    <p>Set up your local profile, weekly workdays, and break reminders.</p>
+  </div>
+  <form id="settingsForm" class="settings-card" autocomplete="off">
+    <div class="settings-heading">
+      <span class="settings-mark" aria-hidden="true">01</span>
+      <div><h3>Your profile</h3><p>This profile is stored on this device only. No online account or server is used.</p></div>
+    </div>
+    <div class="profile-preview">
+      <span id="profileInitials" class="profile-avatar" aria-hidden="true">PT</span>
+      <div><b id="profileSummaryName">Your profile</b><span id="profileSummaryRole">Saved on this device</span></div>
+    </div>
+    <label>Display name<input id="profileName" type="text" maxlength="60" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" required placeholder="e.g. Umar Elmahedi"></label>
+    <label>Role <small>(optional)</small><input id="profileRole" type="text" maxlength="60" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" placeholder="e.g. Order picker"></label>
+    <div class="settings-divider"></div>
+    <div class="settings-heading">
+      <span class="settings-mark reminder-mark" aria-hidden="true">02</span>
+      <div><h3>Shift days</h3><p>Select the days you are scheduled to work.</p></div>
+    </div>
+    <div class="workday-picker" role="group" aria-label="Scheduled workdays">
+      <label class="workday-option"><input type="checkbox" name="workingDay" value="1"><span>Mon</span></label>
+      <label class="workday-option"><input type="checkbox" name="workingDay" value="2"><span>Tue</span></label>
+      <label class="workday-option"><input type="checkbox" name="workingDay" value="3"><span>Wed</span></label>
+      <label class="workday-option"><input type="checkbox" name="workingDay" value="4"><span>Thu</span></label>
+      <label class="workday-option"><input type="checkbox" name="workingDay" value="5"><span>Fri</span></label>
+      <label class="workday-option"><input type="checkbox" name="workingDay" value="6"><span>Sat</span></label>
+      <label class="workday-option"><input type="checkbox" name="workingDay" value="0"><span>Sun</span></label>
+    </div>
+    <p class="settings-help">Saturday and Sunday are off by default. You can change these days to match your schedule. This blocks starting a new shift on unselected days; it does not affect a shift already in progress or adding missed orders.</p>
+    <div class="settings-divider"></div>
+    <div class="settings-heading">
+      <span class="settings-mark reminder-mark" aria-hidden="true">03</span>
+      <div><h3>Break suggestions</h3><p>Choose the target progress that should prompt a reminder during your shift.</p></div>
+    </div>
+    <label class="settings-toggle"><span><b>Enable break suggestions</b><small>Show an in-app reminder when picked pieces from completed orders reach the threshold.</small></span><input id="breakSuggestionEnabled" type="checkbox"></label>
+    <label>Suggest a break at <small>(% of daily target)</small><input id="breakThreshold" type="number" min="1" max="100" step="1" inputmode="numeric" required></label>
+    <p class="settings-help">Default is 50%. The reminder appears once per workday during an active shift. You decide whether to start a break; dismissing it clears the reminder for that day.</p>
+    <p id="settingsError" role="alert"></p>
+    <button class="primary settings-save" type="submit">Save profile &amp; settings</button>
+  </form>
 </section>
 <footer class="about" aria-label="App information">
   <img class="logo2" src="logo.png" alt="Pick Track" onerror="this.remove()">
@@ -157,6 +217,7 @@
   <button data-tab="today" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h9"/></svg><span>Today</span></button>
   <button data-tab="history"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>History</span></button>
   <button data-tab="reports"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg><span>Reports</span></button>
+  <button data-tab="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.2"/><path d="M5 20c0-3.3 3.1-5.5 7-5.5s7 2.2 7 5.5"/></svg><span>Settings</span></button>
 </nav>
 <div id="toast" role="status"></div>
 <script src="app.js"></script>

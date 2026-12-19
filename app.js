@@ -33,9 +33,10 @@ function parseBulk(text) {
   String(text || '').split(/\r?\n/).forEach((raw, i) => {
     const line = raw.trim(); if (!line) return;
     const p = line.split(/[\s,;]+/).filter(Boolean);
-    const r = toInt(p[0]), m = p.length > 1 ? toInt(p[1]) : 0, w = parseWms(p[2]);
-    const err = validateMissing(r, m) || w.err || (p.length > 3 ? 'Too many values on one line.' : '');
-    if (err) errors.push('Line ' + (i + 1) + ': ' + err); else orders.push({ requested: r, missing: m, wms: w.v });
+    const r = toInt(p[0]), m = p.length > 1 ? toInt(p[1]) : 0, w = p[2] === '-' ? { v: null, err: '' } : parseWms(p[2]);
+    const store = p[3] ? cleanStore(p[3]) : '';
+    const lineErr = validateMissing(r, m) || w.err || (p.length > 4 ? 'Too many values on one line.' : '');
+    if (lineErr) errors.push('Line ' + (i + 1) + ': ' + lineErr); else orders.push({ requested: r, missing: m, wms: w.v, store });
   });
   return { orders, errors };
 }
@@ -43,55 +44,6 @@ const cleanStore = s => String(s || '').toUpperCase().replace(/[^A-Z0-9-]/g, '')
 const normStore = s => { const c = cleanStore(s); return /^\d+$/.test(c) ? String(parseInt(c, 10)) : c; };
 const parseStores = text => [...new Set(String(text || '').split(/[\s,;]+/).map(normStore).filter(Boolean))];
 const isRestricted = (store, list) => !!store && (list || []).includes(normStore(store));
-function splitLine(line, delim) {
-  if (delim === ' ') return line.trim().split(/\s+/);
-  const out = []; let cur = '', q = false;
-  for (let i = 0; i < line.length; i++) {
-    const c = line[i];
-    if (q) { if (c === '"') { if (line[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
-    else if (c === '"') q = true; else if (c === delim) { out.push(cur); cur = ''; } else cur += c;
-  }
-  out.push(cur); return out.map(s => s.trim());
-}
-const stamp = s => /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/.test(s || '') ? new Date(s.replace(' ', 'T')).getTime() : null;
-// Reads a CSV/text file: either an orders CSV exported by this app (with a header row) or plain lines "requested missing wms store".
-function parseImport(text) {
-  const lines = String(text || '').replace(/^\uFEFF/, '').split(/\r?\n/).map((l, i) => ({ l, n: i + 1 })).filter(x => x.l.trim());
-  if (!lines.length) return { rows: [], errors: ['The file is empty.'], hasDates: false };
-  if (lines.length > 5001) return { rows: [], errors: ['The file has too many rows (limit 5000).'], hasDates: false };
-  const first = lines[0].l, best = [',', ';', '\t'].map(d => [d, first.split(d).length - 1]).sort((a, b) => b[1] - a[1])[0];
-  const delim = best[1] > 0 ? best[0] : ' ';
-  const cells = lines.map(x => splitLine(x.l, delim));
-  const hdr = cells[0].map(x => x.toLowerCase()), isHdr = hdr.some(x => x.includes('request'));
-  const rows = [], errors = []; let hasDates = false;
-  const at = (...names) => { for (const n of names) { const i = hdr.findIndex(x => x === n); if (i >= 0) return i; } return -1; };
-  if (isHdr) {
-    const ix = { d: at('date'), r: at('requested'), t: at('total missing', 'missing'), e: at('missing entries'), w: hdr.findIndex(x => x.includes('wms')), s: at('store'), nf: hdr.findIndex(x => x.includes('four-sided')), cg: hdr.findIndex(x => x.includes('cage checked')), st: at('started'), co: at('completed') };
-    if (ix.r < 0) return { rows: [], errors: ['The file has no "Requested" column.'], hasDates: false };
-    cells.slice(1).forEach((c, k) => {
-      const line = lines[k + 1].n, g = i => i >= 0 ? (c[i] || '') : '';
-      const r = toInt(g(ix.r));
-      let list = [], total = 0;
-      if (ix.e >= 0 && g(ix.e)) list = g(ix.e).split('+').map(toInt);
-      if (ix.t >= 0 && g(ix.t) !== '') total = toInt(g(ix.t));
-      else if (list.length) total = list.reduce((x, y) => x + y, 0);
-      if (!(list.length && list.every(n => n > 0) && list.reduce((x, y) => x + y, 0) === total)) list = total > 0 ? [total] : [];
-      const w = parseWms(g(ix.w)), date = g(ix.d);
-      const err = validateMissing(r, total) || w.err || (date && !/^\d{4}-\d{2}-\d{2}$/.test(date) ? 'Date must look like 2026-12-14.' : '');
-      if (err) { errors.push('Line ' + line + ': ' + err); return; }
-      if (date) hasDates = true;
-      rows.push({ line, date: date || null, requested: r, total, list, wms: w.v, store: cleanStore(g(ix.s)), noFour: /^y/i.test(g(ix.nf)), cageOk: /^y/i.test(g(ix.cg)), startedAt: stamp(g(ix.st)), completedAt: stamp(g(ix.co)) });
-    });
-  } else {
-    cells.forEach((p, k) => {
-      const line = lines[k].n, r = toInt(p[0]), total = p.length > 1 ? toInt(p[1]) : 0, w = parseWms(p[2]);
-      const err = validateMissing(r, total) || w.err || (p.length > 4 ? 'Too many values on one line.' : '');
-      if (err) { errors.push('Line ' + line + ': ' + err); return; }
-      rows.push({ line, date: null, requested: r, total, list: total > 0 ? [total] : [], wms: w.v, store: cleanStore(p[3]), noFour: false, cageOk: false, startedAt: null, completedAt: null });
-    });
-  }
-  return { rows, errors, hasDates };
-}
 const secOf = t => { if (!t) return null; const [h, m, s] = t.split(':').map(Number); return h * 3600 + m * 60 + (s || 0); };
 const span = (s, e) => (((e - s) % 86400) + 86400) % 86400;
 const LIVE_MAX_MS = 14 * 3600 * 1000;
@@ -162,7 +114,163 @@ function weekStart(date) {
 const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const fmtDate = (s, long) => new Date(s + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: long ? 'numeric' : undefined });
 const n0 = x => Math.round(x).toLocaleString('en-GB');
-const csvCell = v => /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v);
+const csvCell = v => /[",\r\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v);
+const DEFAULT_PREFERENCES = Object.freeze({
+  profile: Object.freeze({ name: '', role: '' }),
+  breakSuggestion: Object.freeze({ enabled: true, threshold: 50 }),
+  workingDays: Object.freeze([1, 2, 3, 4, 5])
+});
+function normalizePreferences(value) {
+  const profile = value && value.profile || {}, suggestion = value && value.breakSuggestion || {};
+  const workingDays = Array.isArray(value && value.workingDays)
+    ? [...new Set(value.workingDays.filter(day => Number.isInteger(day) && day >= 0 && day <= 6))]
+    : DEFAULT_PREFERENCES.workingDays.slice();
+  return {
+    profile: {
+      name: typeof profile.name === 'string' ? profile.name.slice(0, 60) : '',
+      role: typeof profile.role === 'string' ? profile.role.slice(0, 60) : ''
+    },
+    breakSuggestion: {
+      enabled: suggestion.enabled !== false,
+      threshold: Number.isInteger(suggestion.threshold) && suggestion.threshold >= 1 && suggestion.threshold <= 100 ? suggestion.threshold : 50
+    },
+    workingDays: workingDays.length ? workingDays : DEFAULT_PREFERENCES.workingDays.slice()
+  };
+}
+function breakThresholdReached(picked, target, threshold) {
+  return Number.isFinite(picked) && Number.isFinite(target) && target > 0 &&
+    Number.isInteger(threshold) && threshold >= 1 && threshold <= 100 &&
+    picked >= target * threshold / 100;
+}
+function isScheduledWorkday(date, workingDays) {
+  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const parsed = new Date(date + 'T00:00:00');
+  return !isNaN(parsed.getTime()) && ymd(parsed) === date && Array.isArray(workingDays) && workingDays.includes(parsed.getDay());
+}
+const BACKUP_VERSION = 1;
+function createBackupCsv(data, exportedAt = new Date().toISOString()) {
+  const rows = [
+    ['Record type', 'Key', 'JSON data'],
+    ['backup', 'version', JSON.stringify(BACKUP_VERSION)],
+    ['backup', 'exportedAt', JSON.stringify(exportedAt)],
+    ...(data.orders || []).map(record => ['order', String(record.id), JSON.stringify(record)]),
+    ...(data.days || []).map(record => ['day', record.date, JSON.stringify(record)]),
+    ...(data.meta || []).map(record => ['meta', record.k, JSON.stringify(record)])
+  ];
+  return rows.map(row => row.map(csvCell).join(',')).join('\r\n');
+}
+function parseBackupCsv(text) {
+  const validDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+  const validTime = value => value == null || value === '' || /^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(value);
+  const validStores = value => Array.isArray(value) && value.every(store => typeof store === 'string' && cleanStore(store) === store);
+  const validPreferences = value => value && typeof value === 'object' && !Array.isArray(value) &&
+    value.profile && typeof value.profile === 'object' && !Array.isArray(value.profile) &&
+    typeof value.profile.name === 'string' && value.profile.name.length <= 60 &&
+    typeof value.profile.role === 'string' && value.profile.role.length <= 60 &&
+    value.breakSuggestion && typeof value.breakSuggestion === 'object' && !Array.isArray(value.breakSuggestion) &&
+    typeof value.breakSuggestion.enabled === 'boolean' &&
+    Number.isInteger(value.breakSuggestion.threshold) && value.breakSuggestion.threshold >= 1 && value.breakSuggestion.threshold <= 100 &&
+    (!Object.prototype.hasOwnProperty.call(value, 'workingDays') || (
+      Array.isArray(value.workingDays) && value.workingDays.length > 0 &&
+      value.workingDays.every(day => Number.isInteger(day) && day >= 0 && day <= 6) &&
+      new Set(value.workingDays).size === value.workingDays.length
+    ));
+  const validIntervals = (value, withReason) => Array.isArray(value) && value.every(item =>
+    item && typeof item === 'object' && validTime(item.s) && item.s &&
+    validTime(item.e) && (withReason ? item.reason == null || (typeof item.reason === 'string' && item.reason.length <= 80) : true));
+  const validCurrentOrder = value => value == null || (
+    value && typeof value === 'object' && validDate(value.date) && Number.isSafeInteger(value.requested) && value.requested > 0 &&
+    Array.isArray(value.parts) && value.parts.every(part => Number.isSafeInteger(part) && part > 0) &&
+    value.parts.reduce((sum, part) => sum + part, 0) <= value.requested &&
+    (value.ts == null || Number.isFinite(value.ts)) &&
+    (value.store == null || (typeof value.store === 'string' && cleanStore(value.store) === value.store)) &&
+    (value.wms == null || typeof value.wms === 'string') &&
+    (value.cageOk == null || typeof value.cageOk === 'boolean') &&
+    (value.list == null || validStores(value.list)));
+  const source = String(text || '').replace(/^\uFEFF/, '');
+  const rows = []; let row = [], cell = '', quoted = false, afterQuote = false;
+  for (let i = 0; i < source.length; i++) {
+    const c = source[i];
+    if (quoted) {
+      if (c === '"') {
+        if (source[i + 1] === '"') { cell += '"'; i++; }
+        else { quoted = false; afterQuote = true; }
+      } else cell += c;
+    } else if (c === ',') {
+      row.push(cell); cell = ''; afterQuote = false;
+    } else if (c === '\r' || c === '\n') {
+      row.push(cell); rows.push(row); row = []; cell = ''; afterQuote = false;
+      if (c === '\r' && source[i + 1] === '\n') i++;
+    } else if (c === '"' && !cell && !afterQuote) {
+      quoted = true;
+    } else if (afterQuote || c === '"') {
+      throw new Error('The CSV contains an invalid quoted field.');
+    } else cell += c;
+  }
+  if (quoted) throw new Error('The CSV contains an unterminated quoted field.');
+  if (cell || row.length || (source && !/[\r\n]$/.test(source))) { row.push(cell); rows.push(row); }
+  const records = rows.filter(r => r.some(value => value !== ''));
+  if (!records.length || records[0].length !== 3 || records[0][0] !== 'Record type' || records[0][1] !== 'Key' || records[0][2] !== 'JSON data') {
+    throw new Error('This is not a supported Pick Track backup CSV.');
+  }
+  const result = { orders: [], days: [], meta: [] }, keys = { order: new Set(), day: new Set(), meta: new Set() };
+  let version = null; const backupKeys = new Set();
+  for (const [index, fields] of records.slice(1).entries()) {
+    if (fields.length !== 3) throw new Error('CSV row ' + (index + 2) + ' must contain three fields.');
+    const [type, key, json] = fields;
+    let value;
+    try { value = JSON.parse(json); } catch { throw new Error('CSV row ' + (index + 2) + ' contains invalid JSON.'); }
+    if (type === 'backup') {
+      if (!['version', 'exportedAt'].includes(key) || backupKeys.has(key)) throw new Error('The backup metadata is invalid.');
+      backupKeys.add(key);
+      if (key === 'version') {
+        if (value !== BACKUP_VERSION) throw new Error('This backup version is not supported.');
+        version = value;
+      } else if (typeof value !== 'string') throw new Error('The backup export date is invalid.');
+      continue;
+    }
+    if (!Object.prototype.hasOwnProperty.call(keys, type)) throw new Error('CSV row ' + (index + 2) + ' has an unknown record type.');
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('CSV row ' + (index + 2) + ' must contain a JSON object.');
+    if (keys[type].has(key)) throw new Error('The backup contains duplicate ' + type + ' keys.');
+    if (type === 'order' && (
+      !Number.isSafeInteger(value.id) || value.id < 1 || key !== String(value.id) || !validDate(value.date) ||
+      !Number.isSafeInteger(value.requested) || value.requested < 1 ||
+      (value.missing != null && (!Array.isArray(value.missing) || value.missing.some(part => !Number.isSafeInteger(part) || part < 1) || value.missing.reduce((sum, part) => sum + part, 0) > value.requested)) ||
+      (value.found != null && (!Number.isSafeInteger(value.found) || value.found < 0 || value.found > value.requested)) ||
+      ['ts', 'startedAt', 'completedAt'].some(field => value[field] != null && !Number.isFinite(value[field])) ||
+      (value.store != null && (typeof value.store !== 'string' || cleanStore(value.store) !== value.store)) ||
+      (value.wmsPerf != null && (!Number.isFinite(value.wmsPerf) || value.wmsPerf < 0 || value.wmsPerf > 999.99)) ||
+      ['manual', 'imported', 'noFour', 'cageOk'].some(field => value[field] != null && typeof value[field] !== 'boolean')
+    )) {
+      throw new Error('CSV row ' + (index + 2) + ' contains an invalid order record.');
+    }
+    if (type === 'day' && (
+      !validDate(value.date) || key !== value.date ||
+      !validTime(value.start) || !validTime(value.end) ||
+      (value.target != null && (!Number.isSafeInteger(value.target) || value.target < 1)) ||
+      (value.brk != null && (!Number.isFinite(value.brk) || value.brk < 0)) ||
+      (value.breaks != null && !validIntervals(value.breaks, false)) ||
+      (value.downtimes != null && !validIntervals(value.downtimes, true)) ||
+      (value.noFour != null && !validStores(value.noFour)) ||
+      (value.breakSuggestionDismissed != null && typeof value.breakSuggestionDismissed !== 'boolean')
+    )) {
+      throw new Error('CSV row ' + (index + 2) + ' contains an invalid workday record.');
+    }
+    if (type === 'meta' && (
+      typeof value.k !== 'string' || !value.k || key !== value.k ||
+      (value.k === 'target' && (!Number.isSafeInteger(value.v) || value.v < 1)) ||
+      (value.k === 'noFour' && !validStores(value.v)) ||
+      (value.k === 'current' && !validCurrentOrder(value.v)) ||
+      (value.k === 'preferences' && !validPreferences(value.v))
+    )) {
+      throw new Error('CSV row ' + (index + 2) + ' contains an invalid settings record.');
+    }
+    keys[type].add(key);
+    result[type === 'order' ? 'orders' : type === 'day' ? 'days' : 'meta'].push(value);
+  }
+  if (version !== BACKUP_VERSION) throw new Error('The backup is missing its version record.');
+  return result;
+}
 function wmsLine(os) {
   const w = os.filter(o => o.wmsPerf != null).map(o => o.wmsPerf);
   return w.length ? ['WMS performance (as entered): ' + (w.reduce((x, y) => x + y, 0) / w.length).toFixed(1) + '% average over ' + w.length + ' order' + (w.length > 1 ? 's' : '')] : [];
@@ -201,7 +309,7 @@ function dailyReport(date, os, d, nowSec) {
   if (extra.length) L.push('', ...extra);
   return L.join('\n');
 }
-if (typeof module !== 'undefined') module.exports = { cleanStore, normStore, parseStores, isRestricted, parseImport, parseBulk, MIN_SHIFT_SEC, isLive, startMs, parseWms, secOf, span, breakSecs, downtimeSecs, workSecs, durOf, fmtDur, validateMissing, norm, statusOf, validate, toInt, stats, weekStart, dailyReport, csvCell };
+if (typeof module !== 'undefined') module.exports = { cleanStore, normStore, parseStores, isRestricted, parseBulk, parseBackupCsv, createBackupCsv, normalizePreferences, breakThresholdReached, isScheduledWorkday, MIN_SHIFT_SEC, isLive, startMs, parseWms, secOf, span, breakSecs, downtimeSecs, workSecs, durOf, fmtDur, validateMissing, norm, statusOf, validate, toInt, stats, weekStart, dailyReport, csvCell };
 
 /* ---------- Storage (IndexedDB) ---------- */
 let db, cur = null, runDate = null, defNoFour = [];
@@ -222,11 +330,74 @@ const q = (store, mode, fn) => new Promise((res, rej) => {
 
 /* ---------- UI ---------- */
 let date, orders = [], day, editing = null, defTarget = DEFAULT_TARGET;
+let preferences = normalizePreferences(DEFAULT_PREFERENCES);
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 1800); }
+function updateProfilePreview() {
+  const name = $('#profileName').value.trim(), role = $('#profileRole').value.trim();
+  const initials = name ? name.split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join('').toUpperCase() : 'PT';
+  $('#profileInitials').textContent = initials;
+  $('#profileSummaryName').textContent = name || 'Your profile';
+  $('#profileSummaryRole').textContent = role || 'Saved on this device';
+}
+function renderSettings() {
+  $('#profileName').value = preferences.profile.name;
+  $('#profileRole').value = preferences.profile.role;
+  document.querySelectorAll('input[name="workingDay"]').forEach(input => {
+    input.checked = preferences.workingDays.includes(Number(input.value));
+  });
+  $('#breakSuggestionEnabled').checked = preferences.breakSuggestion.enabled;
+  $('#breakThreshold').value = preferences.breakSuggestion.threshold;
+  $('#breakThreshold').disabled = !preferences.breakSuggestion.enabled;
+  updateProfilePreview();
+}
+async function savePreferences(e) {
+  e.preventDefault();
+  const name = $('#profileName').value.trim(), role = $('#profileRole').value.trim();
+  const enabled = $('#breakSuggestionEnabled').checked, enteredThreshold = toInt($('#breakThreshold').value);
+  const workingDays = [...document.querySelectorAll('input[name="workingDay"]:checked')].map(input => Number(input.value));
+  if (!name) { $('#settingsError').textContent = 'Enter a display name for your local profile.'; return; }
+  if (!workingDays.length) { $('#settingsError').textContent = 'Select at least one scheduled workday.'; return; }
+  if (enabled && (!Number.isInteger(enteredThreshold) || enteredThreshold < 1 || enteredThreshold > 100)) {
+    $('#settingsError').textContent = 'Break suggestion target must be a whole percentage from 1 to 100.';
+    return;
+  }
+  const threshold = Number.isInteger(enteredThreshold) && enteredThreshold >= 1 && enteredThreshold <= 100
+    ? enteredThreshold : preferences.breakSuggestion.threshold;
+  const next = {
+    profile: { name: name.slice(0, 60), role: role.slice(0, 60) },
+    breakSuggestion: { enabled, threshold },
+    workingDays
+  };
+  $('#settingsError').textContent = '';
+  try {
+    await q('meta', 'readwrite', s => s.put({ k: 'preferences', v: next }));
+    preferences = next;
+    renderSettings();
+    render();
+    renderShift();
+    renderCur();
+    toast('Profile and settings saved');
+  } catch (error) {
+    $('#settingsError').textContent = `Could not save profile and settings: ${error.message}`;
+  }
+}
+function renderBreakSuggestion(s) {
+  const threshold = preferences.breakSuggestion.threshold;
+  const visible = preferences.breakSuggestion.enabled && date === runDate && isLive(day) && !day.end &&
+    !cur && !openBreak() && !openDowntime() && !day.breakSuggestionDismissed &&
+    breakThresholdReached(s.picked, s.target, threshold);
+  const banner = $('#breakSuggestion');
+  banner.hidden = !visible;
+  if (visible) {
+    const message = `You've picked ${n0(s.picked)} of ${n0(s.target)} pieces (${threshold}% target reached). Consider taking a break.`;
+    if ($('#breakSuggestionText').textContent !== message) $('#breakSuggestionText').textContent = message;
+  }
+}
 
 async function load() {
+  $('#breakSuggestionError').textContent = '';
   orders = ((await q('orders', 'readonly', s => s.index('date').getAll(date))) || []).map(norm);
   day = (await q('days', 'readonly', s => s.get(date))) || { date, target: defTarget, start: '', end: '', brk: 0, breaks: [], downtimes: [], noFour: defNoFour.slice() };
   $('#date').value = date;
@@ -245,15 +416,27 @@ function render() {
   $('#list').innerHTML = orders.length ? orders.map((o, i) => ({ o, i })).reverse().map(({ o, i }) => {
     const st = statusOf(o.requested, o.found);
     const du = durOf(o);
-    return `<li class="o ${st.replace(' ', '')}"><div class="oh"><span class="num">#${i + 1}</span>${o.manual ? '<span class="tag">Added manually</span>' : o.imported ? '<span class="tag">Imported</span>' : ''}${o.store ? '<span class="tag">Store ' + esc(o.store) + '</span>' : ''}${o.noFour ? '<span class="tag cage">No 4-sided cages' + (o.cageOk ? ' &#10003;' : '') + '</span>' : ''}${du != null ? '<span class="dur">Duration ' + fmtDur(du) + '</span>' : ''}<span class="pill">${st}</span></div>
-      ${o.startedAt ? '<div class="order-times">Started ' + esc(fmtOrderTime(o.startedAt)) + (o.completedAt ? ' · Finished ' + esc(fmtOrderTime(o.completedAt)) : '') + '</div>' : ''}
-      <div class="om"><span>Requested <b>${o.requested}</b></span><span>Missing <b>${o.missingTotal}</b></span><span>Picked <b>${o.found}</b></span>${o.wmsPerf != null ? '<span>WMS <b>' + o.wmsPerf + '%</b></span>' : ''}</div>
-      ${o.missing.length > 1 ? '<div class="note">Missing entries: ' + o.missing.join(' + ') + '</div>' : ''}
+    const tags = [
+      o.manual ? '<span class="tag">Added manually</span>' : o.imported ? '<span class="tag">Imported</span>' : '',
+      o.noFour ? '<span class="tag cage">No four-sided cages' + (o.cageOk ? ' &#10003;' : '') + '</span>' : ''
+    ].filter(Boolean).join('');
+    const times = o.startedAt ? `<div class="order-times">
+      <span class="time-point"><small>Started</small><b>${esc(fmtOrderTime(o.startedAt))}</b></span>
+      ${o.completedAt ? `<span class="time-point"><small>Finished</small><b>${esc(fmtOrderTime(o.completedAt))}</b></span>` : ''}
+      ${du != null ? `<span class="time-point time-duration"><small>Duration</small><b>${fmtDur(du)}</b></span>` : ''}
+    </div>` : '';
+    return `<li class="o ${st.replace(' ', '')}">
+      <div class="order-head"><div class="order-id"><span class="order-number"><small>ORDER</small><b>#${i + 1}</b></span>${o.store ? `<span class="order-store"><small>STORE</small><b>${esc(o.store)}</b></span>` : ''}</div><span class="pill">${st}</span></div>
+      ${tags || o.wmsPerf != null ? `<div class="order-highlights">${tags ? '<div class="order-tags">' + tags + '</div>' : ''}${o.wmsPerf != null ? `<div class="wms-performance"><span>WMS performance</span><b>${o.wmsPerf}%</b></div>` : ''}</div>` : ''}
+      ${times}
+      <div class="om"><span class="metric"><span>Requested</span><b>${o.requested}</b></span><span class="metric"><span>Missing</span><b>${o.missingTotal}</b></span><span class="metric picked"><span>Picked</span><b>${o.found}</b></span></div>
+      ${o.missing.length > 1 ? `<div class="order-missing">Missing entries: ${o.missing.join(' + ')}</div>` : ''}
       <div class="acts"><button data-edit="${o.id}">Edit</button><button class="del" data-del="${o.id}">Delete</button></div></li>`;
   }).join('') : '<li class="empty">No orders yet for this day. Enter the first one above.</li>';
   $('#report').value = dailyReport(date, orders, day, liveSec());
   $('#report').rows = Math.min(32, $('#report').value.split('\n').length + 1);
   renderReportView(s);
+  renderBreakSuggestion(s);
 }
 async function persistDay() {
   day.date = date; defTarget = day.target;
@@ -301,6 +484,7 @@ function renderShift() {
   tick();
 }
 async function startShift() {
+  if (date === ymd(new Date()) && !isScheduledWorkday(date, preferences.workingDays)) { toast('Today is marked as a day off in Profile & Settings'); return; }
   if (day.start || date !== ymd(new Date()) || runDate) { toast('Shift cannot be started now'); return; }
   day.start = nowStr(); day.end = ''; await persistDay(); toast('Shift started ' + day.start.slice(0, 5));
 }
@@ -322,7 +506,10 @@ async function toggleBreak() {
   if (!ob && date !== runDate) { toast('Break can only be started during a running shift'); return; }
   if (!ob && cur) { toast('Complete or cancel the open order before starting a break'); return; }
   if (!ob && openDowntime()) { toast('End downtime before starting a break'); return; }
-  if (ob) { ob.e = nowStr(); toast('Break ended'); } else { day.breaks.push({ s: nowStr(), e: '' }); toast('Break started'); }
+  if (ob) { ob.e = nowStr(); toast('Break ended'); } else {
+    if (preferences.breakSuggestion.enabled && breakThresholdReached(stats(orders, day, liveSec()).picked, day.target || defTarget, preferences.breakSuggestion.threshold)) day.breakSuggestionDismissed = true;
+    day.breaks.push({ s: nowStr(), e: '' }); toast('Break started');
+  }
   await persistDay();
 }
 async function toggleDowntime() {
@@ -352,6 +539,7 @@ async function refreshRun() {
 }
 function startHint() {
   if (date !== ymd(new Date())) return 'Shifts can only be started for today. Tap Today first.';
+  if (!isScheduledWorkday(date, preferences.workingDays)) return 'Today is set as a day off. Update your scheduled shift days in Profile & Settings to start a shift.';
   if (runDate && runDate !== date) return 'Finish the running shift on ' + fmtDate(runDate) + ' first.';
   return 'Tap Start shift when you begin. Orders can only be added during a running shift.';
 }
@@ -361,6 +549,7 @@ function guardText() {
   if (day.end) return 'The shift for ' + fmtDate(date) + ' is finished (' + day.end.slice(0, 5) + '). ' + (canReopen() ? 'Reopen it to keep adding orders, or add missed orders under Orders.' : 'Use Add missed orders (under Orders) for anything you missed.');
   if (day.start) return 'The shift for ' + fmtDate(date) + ' was never finished. Enter its finish time under Target and working time.';
   if (runDate && runDate !== date) return 'A shift is running on ' + fmtDate(runDate) + '. Open it to add orders.';
+  if (date === ymd(new Date()) && !isScheduledWorkday(date, preferences.workingDays)) return 'Today is set as a day off. Update your scheduled shift days in Profile & Settings to start a shift.';
   return date === ymd(new Date()) ? 'Start your shift first (Target and working time) to add orders.' : 'Orders can only be added during a running shift. Tap Today to start one.';
 }
 function renderReportView(s) {
@@ -408,12 +597,12 @@ function renderBanner() {
   $('#banner').hidden = !t; $('#bannerText').textContent = t;
   $('#goRunning').hidden = !(t && runDate && runDate !== date);
   $('#bannerReopen').hidden = !(t && day.end && canReopen());
-  $('#bannerStart').hidden = !(t && !day.start && !runDate && date === ymd(new Date()));
+  $('#bannerStart').hidden = !(t && !day.start && !runDate && date === ymd(new Date()) && isScheduledWorkday(date, preferences.workingDays));
 }
 function shiftControls() {
   if (!day) return;
   const started = !!day.start, finished = !!day.end, ob = openBreak(), od = openDowntime();
-  $('#startShift').disabled = !(!started && date === ymd(new Date()) && !runDate);
+  $('#startShift').disabled = !(!started && date === ymd(new Date()) && !runDate && isScheduledWorkday(date, preferences.workingDays));
   $('#endShift').disabled = !(started && !finished && !cur && !ob && !od && Date.now() >= finishAt(day));
   $('#breakBtn').disabled = !(date === runDate || ob) || (!ob && (!!cur || !!od));
   $('#downtimeBtn').disabled = !(date === runDate || od) || (!od && (!!cur || !!ob));
@@ -464,6 +653,7 @@ function tick() {
   }
   $('#shiftNote').textContent = note;
   $('#sumStat').textContent = ob ? 'On break' : od ? 'Downtime' : day.start && !day.end ? 'Shift running' : day.end ? 'Shift done' : '';
+  renderBreakSuggestion(stats(orders, day, ns));
 }
 async function startOrder(e) {
   e.preventDefault();
@@ -515,7 +705,9 @@ async function bulkAdd() {
   if (!confirm('Add ' + r.orders.length + ' order' + (r.orders.length > 1 ? 's' : '') + ' to ' + fmtDate(date, true) + '?')) return;
   const t0 = Date.now(), recs = r.orders.map((x, i) => {
     const o = { date, requested: x.requested, missing: x.missing > 0 ? [x.missing] : [], ts: t0 + i, manual: true };
-    if (x.wms != null) o.wmsPerf = x.wms; return o;
+    if (x.wms != null) o.wmsPerf = x.wms;
+    if (x.store) o.store = x.store;
+    return o;
   });
   await new Promise((res, rej) => {
     const t = db.transaction('orders', 'readwrite'), s = t.objectStore('orders');
@@ -525,51 +717,7 @@ async function bulkAdd() {
   recs.forEach(o => orders.push(norm(o)));
   $('#bulk').value = ''; err(''); render(); toast(recs.length + ' order' + (recs.length > 1 ? 's' : '') + ' added');
 }
-let importData = null;
 const readFile = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(r.error); r.readAsText(f); });
-async function onImportFile() {
-  const f = $('#importFile').files[0], er = m => { $('#importErr').textContent = m; };
-  importData = null; $('#importGo').disabled = true; er(''); $('#importPreview').textContent = ''; $('#keepDatesRow').hidden = true;
-  if (!f) return;
-  if (f.size > 5e6) { er('That file is too large.'); return; }
-  const r = parseImport(await readFile(f));
-  if (r.errors.length) { er(r.errors.slice(0, 4).join(' ') + (r.errors.length > 4 ? ' (and more)' : '') + ' Nothing was imported.'); return; }
-  if (!r.rows.length) { er('No orders found in the file.'); return; }
-  importData = r; $('#keepDates').checked = false; $('#keepDatesRow').hidden = !r.hasDates; $('#importGo').disabled = false;
-  const st = r.rows.filter(x => x.store).length;
-  $('#importPreview').textContent = r.rows.length + ' order' + (r.rows.length > 1 ? 's' : '') + ' found' + (st ? ', ' + st + ' with a store number' : '') + (r.hasDates ? '. The file contains dates.' : '.');
-}
-async function importGo() {
-  const er = m => { $('#importErr').textContent = m; };
-  if (!importData) return;
-  const keep = importData.hasDates && $('#keepDates').checked, today = ymd(new Date());
-  if (!keep && date > today) { er('Orders cannot be added to a future date.'); return; }
-  const sigOf = o => [o.date, o.requested, (o.missing || []).join('+'), o.wmsPerf == null ? '' : o.wmsPerf, o.store || '', o.startedAt ? Math.floor(o.startedAt / 1000) : '', o.completedAt ? Math.floor(o.completedAt / 1000) : ''].join('|');
-  const cnt = new Map();
-  if (keep) (await q('orders', 'readonly', s => s.getAll())).map(norm).forEach(o => { const k = sigOf(o); cnt.set(k, (cnt.get(k) || 0) + 1); });
-  const recs = []; let skipped = 0; const t0 = Date.now();
-  for (const [i, x] of importData.rows.entries()) {
-    const d = keep && x.date ? x.date : date;
-    if (d > today) { er('Line ' + x.line + ': the date ' + d + ' is in the future. Nothing was imported.'); return; }
-    const o = { date: d, requested: x.requested, missing: x.list, ts: t0 + i, imported: true };
-    if (keep && x.startedAt && x.completedAt) { o.startedAt = x.startedAt; o.completedAt = x.completedAt; }
-    if (x.wms != null) o.wmsPerf = x.wms;
-    if (x.store) o.store = x.store;
-    if (x.noFour) { o.noFour = true; if (x.cageOk) o.cageOk = true; }
-    const k = sigOf(o);
-    if (keep && cnt.get(k) > 0) { cnt.set(k, cnt.get(k) - 1); skipped++; continue; }   // already in the app
-    recs.push(o);
-  }
-  if (!recs.length) { er('All orders in the file are already in the app. Nothing was imported.'); return; }
-  const days = [...new Set(recs.map(o => o.date))];
-  if (!confirm('Import ' + recs.length + ' order' + (recs.length > 1 ? 's' : '') + (keep ? ' using the dates in the file (' + days.length + ' day' + (days.length > 1 ? 's' : '') + ')' : ' into ' + fmtDate(date, true)) + (skipped ? '. ' + skipped + ' already in the app will be skipped' : '') + '?')) return;
-  await new Promise((res, rej) => {
-    const t = db.transaction('orders', 'readwrite'), s = t.objectStore('orders');
-    recs.forEach(o => s.add(o)); t.oncomplete = res; t.onerror = t.onabort = () => rej(t.error);
-  });
-  importData = null; $('#importFile').value = ''; $('#importGo').disabled = true; $('#importPreview').textContent = ''; $('#keepDatesRow').hidden = true; er('');
-  await load(); toast(recs.length + ' imported' + (skipped ? ', ' + skipped + ' skipped' : ''));
-}
 async function showHistory() {
   const all = (await q('orders', 'readonly', s => s.getAll())).map(norm), ds = await q('days', 'readonly', s => s.getAll());
   const by = {}; all.forEach(o => (by[o.date] = by[o.date] || []).push(o));
@@ -585,27 +733,84 @@ async function showHistory() {
   $('#weeks').innerHTML = Object.keys(wk).sort().reverse().map(k => { const w = wk[k];
     return `<div class="row"><b>Week of ${fmtDate(k)}</b><b>${n0(w.picked)} picked</b><span class="m">${w.days} days, ${w.n} orders, shortage ${n0(w.short)}, average ${n0(w.picked / w.days)} per day</span></div>`; }).join('') || '<p class="empty">No weeks yet.</p>';
 }
-const clock = ms => ms ? ymd(new Date(ms)) + ' ' + new Date(ms).toLocaleTimeString('en-GB') : '';
 function download(name, text) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + text], { type: 'text/csv' }));
   a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
-async function exportCSV(kind) {
-  const all = (await q('orders', 'readonly', s => s.getAll())).map(norm), ds = await q('days', 'readonly', s => s.getAll());
-  const meta = Object.fromEntries(ds.map(d => [d.date, d])); let lines;
-  all.sort((a, b) => a.date.localeCompare(b.date) || a.ts - b.ts);
-  if (kind === 'orders') lines = [['Date', 'Requested', 'Missing entries', 'Total missing', 'Expected picked', 'Status', 'Started', 'Completed', 'Duration (sec)', 'WMS performance %', 'Entry', 'Store', 'No four-sided cages', 'Cage checked']].concat(all.map(o => [o.date, o.requested, o.missing.join('+'), o.missingTotal, o.found, statusOf(o.requested, o.found), clock(o.startedAt), clock(o.completedAt), durOf(o) == null ? '' : durOf(o), o.wmsPerf == null ? '' : o.wmsPerf, o.imported ? 'Imported' : o.manual ? 'Manual' : 'Live', o.store || '', o.noFour ? 'Yes' : '', o.noFour ? (o.cageOk ? 'Yes' : 'No') : '']));
-  else { const by = {}; all.forEach(o => (by[o.date] = by[o.date] || []).push(o));
-    const dates = [...new Set([...Object.keys(by), ...Object.keys(meta)])].sort();
-    lines = [['Date', 'Orders', 'Requested', 'Picked', 'Shortage', 'Complete', 'Short', 'No stock', 'Target', 'Target %', 'Pieces per hour', 'Avg seconds per order', 'Shift start', 'Shift end', 'Break minutes', 'Downtime minutes']].concat(dates.map(d => { const s = stats(by[d] || [], meta[d]);
-      return [d, s.n, s.req, s.picked, s.short, s.complete, s.shortN, s.noStock, s.target, s.targetPct.toFixed(1), s.pph == null ? '' : s.pph.toFixed(1), s.avgTime == null ? '' : Math.round(s.avgTime), ((meta[d] && meta[d].start) || '').slice(0, 5), ((meta[d] && meta[d].end) || '').slice(0, 5), s.breakSec ? Math.round(s.breakSec / 6) / 10 : '', s.downtimeSec ? Math.round(s.downtimeSec / 6) / 10 : '']; })); }
-  download(`picking-${kind}-${ymd(new Date())}.csv`, lines.map(r => r.map(csvCell).join(',')).join('\r\n'));
+async function exportBackup() {
+  const [orders, days, meta] = await Promise.all([
+    q('orders', 'readonly', s => s.getAll()),
+    q('days', 'readonly', s => s.getAll()),
+    q('meta', 'readonly', s => s.getAll())
+  ]);
+  const normalizedMeta = meta.map(record => record.k === 'preferences' ? { ...record, v: normalizePreferences(record.v) } : record);
+  download(`pick-track-backup-${ymd(new Date())}.csv`, createBackupCsv({ orders, days, meta: normalizedMeta }));
+}
+let backupData = null;
+async function onBackupFile() {
+  const file = $('#backupFile').files[0];
+  backupData = null; $('#backupRestore').disabled = true; $('#backupError').textContent = ''; $('#backupPreview').textContent = '';
+  if (!file) return;
+  if (file.size > 5e7) { $('#backupError').textContent = 'That file is too large (maximum 50 MB).'; return; }
+  try {
+    backupData = parseBackupCsv(await readFile(file));
+    $('#backupPreview').textContent = `${backupData.orders.length} orders, ${backupData.days.length} workdays, and ${backupData.meta.length} settings records found.`;
+    $('#backupRestore').disabled = false;
+  } catch (error) {
+    $('#backupError').textContent = `Could not read this backup: ${error.message}`;
+  }
+}
+async function restoreBackup() {
+  if (!backupData) return;
+  const { orders, days, meta } = backupData;
+  const message = `Replace ALL data saved on this device with this backup?\n\n${orders.length} orders, ${days.length} workdays, and ${meta.length} settings records will be restored. Any current records not in this file, including an open order, will be permanently removed. This cannot be undone.`;
+  if (!confirm(message)) return;
+  $('#backupRestore').disabled = true; $('#backupError').textContent = '';
+  try {
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(['orders', 'days', 'meta'], 'readwrite');
+      const orderStore = tx.objectStore('orders'), dayStore = tx.objectStore('days'), metaStore = tx.objectStore('meta');
+      orderStore.clear(); dayStore.clear(); metaStore.clear();
+      orders.forEach(record => orderStore.put(record));
+      days.forEach(record => dayStore.put(record));
+      meta.forEach(record => metaStore.put(record));
+      tx.oncomplete = resolve;
+      tx.onerror = tx.onabort = () => reject(tx.error || new Error('The database transaction failed.'));
+    });
+  } catch (error) {
+    $('#backupError').textContent = `Restore failed; the database transaction was rolled back and existing data was preserved: ${error.message}`;
+    $('#backupRestore').disabled = false;
+    return;
+  }
+  try {
+    const [target, noFour, current, savedPreferences] = await Promise.all([
+      q('meta', 'readonly', s => s.get('target')),
+      q('meta', 'readonly', s => s.get('noFour')),
+      q('meta', 'readonly', s => s.get('current')),
+      q('meta', 'readonly', s => s.get('preferences'))
+    ]);
+    defTarget = target ? target.v : DEFAULT_TARGET;
+    defNoFour = noFour ? noFour.v || [] : [];
+    cur = current ? current.v : null;
+    preferences = normalizePreferences(savedPreferences ? savedPreferences.v : DEFAULT_PREFERENCES);
+    renderSettings();
+    await refreshRun();
+    date = cur ? cur.date : (runDate || ymd(new Date()));
+    await load();
+    backupData = null; $('#backupFile').value = ''; $('#backupPreview').textContent = '';
+    toast('Backup restored');
+  } catch (error) {
+    $('#backupError').textContent = `Backup was restored, but the app could not refresh its display: ${error.message}. Reload the page to see the restored data.`;
+  }
 }
 async function init() {
   db = await openDB();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
   const m = await q('meta', 'readonly', s => s.get('target')); if (m) defTarget = m.v;
   const m2 = await q('meta', 'readonly', s => s.get('noFour')); if (m2) defNoFour = m2.v || [];
+  const savedPreferences = await q('meta', 'readonly', s => s.get('preferences'));
+  preferences = normalizePreferences(savedPreferences ? savedPreferences.v : DEFAULT_PREFERENCES);
+  renderSettings();
   const c = await q('meta', 'readonly', s => s.get('current')); cur = c ? c.v : null;
   await refreshRun(); date = cur ? cur.date : (runDate || ymd(new Date())); await load();
   $('#addForm').addEventListener('submit', startOrder);
@@ -617,13 +822,28 @@ async function init() {
   $('#confirm').onclick = completeOrder; $('#cancel').onclick = cancelOrder;
   $('#date').addEventListener('change', e => { if (e.target.value) { date = e.target.value; load(); } });
   $('#todayBtn').onclick = () => { date = ymd(new Date()); load(); };
+  $('#settingsForm').addEventListener('submit', savePreferences);
+  ['profileName', 'profileRole'].forEach(id => $('#' + id).addEventListener('input', updateProfilePreview));
+  $('#breakSuggestionEnabled').addEventListener('change', e => { $('#breakThreshold').disabled = !e.target.checked; });
+  $('#suggestBreakStart').onclick = () => { $('#breakSuggestionError').textContent = ''; toggleBreak(); };
+  $('#dismissBreakSuggestion').onclick = async () => {
+    day.breakSuggestionDismissed = true;
+    $('#breakSuggestionError').textContent = '';
+    try {
+      await persistDay();
+      toast('Break suggestion dismissed for today');
+    } catch (error) {
+      day.breakSuggestionDismissed = false;
+      render();
+      $('#breakSuggestionError').textContent = `Could not dismiss the suggestion: ${error.message}`;
+    }
+  };
   ['target', 'start', 'end'].forEach(id => $('#' + id).addEventListener('change', saveFields));
   $('#bannerStart').onclick = startShift;
   $('#store').addEventListener('input', updateStoreWarn);
   $('#pStore').addEventListener('input', async () => { if (!cur) return; cur.store = $('#pStore').value; await saveCur(); updateCurWarn(); });
   $('#cageOk').addEventListener('change', async () => { if (cur) { cur.cageOk = $('#cageOk').checked; await saveCur(); } });
   $('#noFour').addEventListener('change', async () => { day.noFour = parseStores($('#noFour').value); defNoFour = day.noFour.slice(); await q('meta', 'readwrite', s => s.put({ k: 'noFour', v: defNoFour })); await persistDay(); });
-  $('#importFile').addEventListener('change', onImportFile); $('#importGo').onclick = importGo;
   $('#reopenBtn').onclick = reopenShift; $('#bannerReopen').onclick = reopenShift; $('#bulkAdd').onclick = bulkAdd;
   $('#goRunning').onclick = () => { if (runDate) { date = runDate; load(); } };
   document.addEventListener('visibilitychange', async () => { if (!document.hidden && db && day) { await refreshRun(); renderShift(); renderCur(); } });
@@ -660,7 +880,7 @@ async function init() {
   });
   document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
     document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
-    ['today', 'history', 'reports'].forEach(t => $('#tab-' + t).hidden = t !== b.dataset.tab);
+    ['today', 'history', 'reports', 'settings'].forEach(t => $('#tab-' + t).hidden = t !== b.dataset.tab);
     window.scrollTo(0, 0);
     if (b.dataset.tab === 'history') showHistory();
   });
@@ -691,7 +911,10 @@ async function init() {
     try { await navigator.clipboard.writeText(t); } catch (_) { $('#report').select(); document.execCommand('copy'); }
     toast('Summary copied');
   };
-  $('#csvOrders').onclick = () => exportCSV('orders'); $('#csvDays').onclick = () => exportCSV('days');
+  $('#backupExport').onclick = async () => {
+    try { await exportBackup(); } catch (error) { $('#backupError').textContent = `Backup export failed: ${error.message}`; }
+  };
+  $('#backupFile').addEventListener('change', onBackupFile); $('#backupRestore').onclick = restoreBackup;
   setInterval(tick, 1000);
   $('#ver').textContent = 'Version ' + APP_VERSION;
   if ('serviceWorker' in navigator) {

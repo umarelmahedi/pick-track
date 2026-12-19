@@ -10,7 +10,7 @@ Built with vanilla HTML, CSS, and JavaScript. No build step, server code, or run
 
 - `index.html` — app markup and PWA metadata
 - `styles.css` — responsive light/dark interface
-- `app.js` — app logic, IndexedDB persistence, reports, and exports
+- `app.js` — app logic, IndexedDB persistence, reports, and full-data backup/restore
 - `sw.js` — offline cache and update version
 - `manifest.webmanifest` — installable app metadata
 - `test/` — Node.js unit tests for calculation and reporting logic
@@ -34,11 +34,10 @@ Run unit tests with Node.js 18 or newer:
 npm test
 ```
 
-## Deploy to GitHub Pages
-
-Upload the project files to the root of a GitHub repository, then select **Settings > Pages > Deploy from a branch**. Choose the branch and `/ (root)` folder. Keep the files together; relative paths support repository sub-paths.
-
-The app can also be deployed to Netlify or Cloudflare Pages by uploading the folder.
+## Install on Android
+1. Open the app's HTTPS address in **Chrome**.
+2. Tap the menu (⋮), then **Install app**. If that option is not shown, choose **Add to Home screen** and follow the prompts.
+3. Open Pick Track from your Home screen or app launcher. Visit it once while online so its files are cached; after that it works offline.
 
 ## Install on iPhone
 1. Open the HTTPS address in **Safari**.
@@ -46,17 +45,18 @@ The app can also be deployed to Netlify or Cloudflare Pages by uploading the fol
 3. Open it once while online so everything is cached. After that it works offline.
 
 ## Using it
-- Type Requested and tap Start order. The order stays OPEN. Whenever you find something missing, enter the quantity and tap Add; each entry is added to Total missing. Remaining expected = Requested - Total missing. Entries can be edited in place (change the number) or deleted. Order start and finish timestamps are recorded automatically. The app shows clock times only; the orders CSV retains full dates and times. The live order shows its start time and elapsed duration; completed orders show start time, finish time, and total duration. Older orders without timestamps remain supported. An open order survives closing the app. Totals count completed orders only.
+- Type Requested and tap Start order. The order stays OPEN. Whenever you find something missing, enter the quantity and tap Add; each entry is added to Total missing. Remaining expected = Requested - Total missing. Entries can be edited in place (change the number) or deleted. Order start and finish timestamps are recorded automatically. The app shows clock times only; full timestamps are preserved in the full-data backup. The live order shows its start time and elapsed duration; completed orders show start time, finish time, and total duration. Older orders without timestamps remain supported. An open order survives closing the app. Totals count completed orders only.
 - Status: COMPLETE (nothing missing), SHORT (some missing), NO STOCK (everything missing).
 - Picked pieces = Requested - Total missing. Shortage = Total missing. Orders saved by earlier versions are converted automatically on read; nothing is rewritten or lost.
 - Change the date to work on another day; each day is stored separately and never overwritten. History lists every day, marks the most productive one, and shows weekly totals (weeks start Monday). Tap a day to review or edit its orders.
 - Target and working time: tap Start shift and Finish shift to record the current time (the time boxes stay editable if you forget). Start break / End break records breaks. Start downtime / End downtime records battery changes or any other non-working time; an optional reason is saved for each downtime. Both are separately listed and editable. Net working time = shift duration - breaks - downtime; pieces per hour uses net working time and updates while the shift is running. The target you set becomes the default for new days; past days keep their own.
 - Pick rate = picked / requested. Target done = picked / daily target.
+- **Profile & Settings:** save a display name and optional role locally on the device. Choose scheduled shift days (Monday-Friday by default; Saturday and Sunday are off), and configure an in-app break suggestion when completed picked pieces reach a percentage of the daily target (50% by default). It appears once per active workday; choose Start break or dismiss it for that day. Shift days, profile, and reminder preferences are included in full-data backups.
 - Text-entry fields disable browser autofill, autocorrect, and spellcheck to help prevent store codes, reasons, and order values from being changed unexpectedly.
-- Reports tab: daily summary text with Copy, plus CSV exports (all orders, daily totals).
+- Reports tab: daily summary text with Copy, plus a full-data CSV backup and restore.
 
 ## Backups and data safety
-The app never deletes records except a single order you confirm deleting. Safari can clear site data for sites not used for several weeks if the app is not installed to the Home Screen, so install it and export a CSV regularly.
+The app only deletes a single order after confirmation, except when you explicitly restore a full backup. Restore replaces all local orders, workdays, shift/break/downtime records, settings, and any open order; the app asks for confirmation before doing so. The restore is applied as one IndexedDB transaction. Safari can clear site data for sites not used for several weeks if the app is not installed to the Home Screen, so install it and export a full backup regularly.
 
 ## Updating
 Keep the app version in `package.json` and `APP_VERSION` in `app.js` aligned. Increment both and the cache name `V` in `sw.js` for each release so devices refresh cached files. The app data remains in IndexedDB when the service-worker cache is refreshed.
@@ -65,16 +65,17 @@ Keep the app version in `package.json` and `APP_VERSION` in `app.js` aligned. In
 The PickTrack Green Navigation Logo is used in the header and Reports section. Its navigation mark is used for the Home Screen icons (`icon-192.png`, `icon-512.png`, `apple-touch-icon.png`). The app colours follow the logo: lime green `#a6c141` with a deep green header and summary card.
 
 ## WMS performance
-While an order is open you can type the performance percentage the WMS shows for it (optional). It is stored with the order, shown on the order card and in the orders CSV and daily report, and can be edited later. It is kept separate: the app's own pick rate, target and pieces-per-hour figures never use it.
+While an order is open you can type the performance percentage the WMS shows for it (optional). It is stored with the order, shown on the order card and in the full-data backup and daily report, and can be edited later. It is kept separate: the app's own pick rate, target and pieces-per-hour figures never use it.
 
 ## Order sections
 Only one of the two order cards is active at a time. With no open order, Start order is active and the ORDER OPEN card is greyed out. While an order is open, the ORDER OPEN card is active and Start order is greyed out until you complete or cancel it.
 
 ## Daily report
-The report includes shift start and end times, working time, every break and downtime interval with its start, finish, and duration, and their totals. Daily totals CSV includes break and downtime minutes.
+The report includes shift start and end times, working time, every break and downtime interval with its start, finish, and duration, and their totals. The full-data backup retains each workday's underlying shift, break, and downtime records.
 
 ## Shift rules
 - Each day has one shift. Start shift can be pressed once per day (for today only). Finish shift records the end and can only be pressed while the shift is running and no order is open.
+- A new shift can only be started on a scheduled workday. Change the weekly schedule in Profile & Settings; this does not stop an existing shift or prevent adding missed orders.
 - Orders can only be started during a running shift, outside a break or downtime. When no shift is running for today, a banner above the order card has a Start shift now button. Before the shift starts, or after it is finished, the Start order card is greyed out and a message explains why.
 - Breaks and downtime can only be started during a running shift; they cannot overlap each other or an open order.
 - The Start and Finish time boxes are locked until the shift has been started. They stay editable afterwards for corrections. Clearing the Finish box re-opens a finished shift if it was finished by mistake.
@@ -88,12 +89,12 @@ Every section can be folded and unfolded by tapping its title. The section in us
 - **Six-hour minimum:** Finish shift stays locked until 6 hours after the start. A line under the buttons shows when it unlocks. The Finish time box also refuses a shift shorter than 6 hours.
 - **No accidental finish:** Finish shift is locked while a break or downtime is running, and asks for confirmation before finishing.
 - **Reopen shift:** if a shift was finished by mistake, press Reopen shift (in the message above the order card, or in Target and working time) to continue adding orders. It is available while the shift is still within its normal running window (14 hours from the start).
-- **Add missed orders:** under Orders, one order per line: requested, total missing, optional WMS % (for example `25 3 96.5`). Works for any day up to today, even without a shift. These orders count in every total and report, are tagged "Added manually", and appear in the orders CSV with Entry = Manual. They have no timer, so they are left out of the average time per order.
+- **Add missed orders:** under Orders, enter one order per line in this order: requested, total missing, optional WMS %, optional store. For example, `25 3 96.5 04521` includes WMS and store; use `40 0 - 07123` when WMS was not recorded but the store is known. Store numbers keep leading zeros. Works for any day up to today, even without a shift. These orders count in every total and report, are tagged "Added manually", and are included in the full-data backup. They have no timer, so they are left out of the average time per order.
 
 ## Store numbers and four-sided cages (all optional)
-- **Store number:** enter it when you start an order (and edit it later while the order is open). It shows on the order card and is included in the orders CSV.
+- **Store number:** enter it when you start an order (and edit it later while the order is open). It shows on the order card and is included in the full-data backup.
 - **Stores that cannot take four-sided cages:** in Target and working time, type the store numbers separated by commas (you can do this when you start the shift, or any time). The list is remembered for the next day.
-- **Warning:** if the store of an order is on that list, a red warning appears when you type it and again inside the open order, with a tick box "I have chosen the right cage". If you complete the order without the tick, the app asks "Did you choose the right cage?" first. These orders are tagged on the order card, counted in the report, and exported (columns No four-sided cages and Cage checked).
+- **Warning:** if the store of an order is on that list, a red warning appears when you type it and again inside the open order, with a tick box "I have chosen the right cage". If you complete the order without the tick, the app asks "Did you choose the right cage?" first. These orders are tagged on the order card, counted in the report, and included in the full-data backup.
 
-## Import data from a file
-Orders, under "Import data from a file": choose a CSV or text file. It can be an orders CSV exported from this app (with its header row), or plain lines such as `25 3 96.5 4521` (requested, total missing, WMS %, store). A preview shows how many orders were found; invalid lines are named and nothing is imported. By default the orders are added to the day shown at the top. If the file contains dates, you can tick "Keep the dates from the file" to restore a backup onto the original days; orders that are already in the app (same day, quantities, store and times) are skipped, so importing the same backup twice does not duplicate them. Imported orders are tagged "Imported".
+## Full-data backup and restore
+In Reports > Export and backup, download a versioned CSV containing all orders, workdays, app settings, and the current open order. The file stores each record as JSON and is intended for backup and restore, not spreadsheet reporting. To restore, select a Pick Track backup CSV and review its record counts. Confirming replaces all data saved by the app on this device. Invalid or unsupported files are rejected before any data is changed.

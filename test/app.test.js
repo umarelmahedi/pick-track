@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { dailyReport, downtimeSecs, secOf, stats, workSecs } = require('../app.js');
+const { breakThresholdReached, createBackupCsv, dailyReport, downtimeSecs, isScheduledWorkday, normalizePreferences, parseBackupCsv, parseBulk, secOf, stats, workSecs } = require('../app.js');
 
 test('downtime duration includes completed and currently open intervals', () => {
   const day = {
@@ -51,4 +51,82 @@ test('daily report lists downtime reason and total duration', () => {
 
   assert.match(report, /Downtime 1 - Changing battery: 14:00 - 14:15 \(15 min\)/);
   assert.match(report, /Total downtime: 15 min/);
+});
+
+test('missed-order lines accept WMS and optional store numbers while preserving leading zeros', () => {
+  const parsed = parseBulk('25 3 96.5 04521\n40 0 - 07123\n12 1');
+
+  assert.deepEqual(parsed, {
+    orders: [
+      { requested: 25, missing: 3, wms: 96.5, store: '04521' },
+      { requested: 40, missing: 0, wms: null, store: '07123' },
+      { requested: 12, missing: 1, wms: null, store: '' }
+    ],
+    errors: []
+  });
+  assert.deepEqual(parseBulk('25 3 96 4521 extra').errors, ['Line 1: Too many values on one line.']);
+});
+
+test('break suggestions trigger at the configured picked-to-target percentage', () => {
+  assert.equal(breakThresholdReached(599, 1200, 50), false);
+  assert.equal(breakThresholdReached(600, 1200, 50), true);
+  assert.equal(breakThresholdReached(900, 1200, 75), true);
+  assert.equal(breakThresholdReached(1, 0, 50), false);
+  assert.equal(breakThresholdReached(600, 1200, 0), false);
+});
+
+test('profile and break suggestion preferences normalize with useful defaults', () => {
+  assert.deepEqual(normalizePreferences(null), {
+    profile: { name: '', role: '' },
+    breakSuggestion: { enabled: true, threshold: 50 },
+    workingDays: [1, 2, 3, 4, 5]
+  });
+  assert.deepEqual(normalizePreferences({
+    profile: { name: 'Umar', role: 'Picker' },
+    breakSuggestion: { enabled: false, threshold: 75 },
+    workingDays: [0, 2, 6]
+  }), {
+    profile: { name: 'Umar', role: 'Picker' },
+    breakSuggestion: { enabled: false, threshold: 75 },
+    workingDays: [0, 2, 6]
+  });
+});
+
+test('scheduled weekdays allow configured days and default weekends off', () => {
+  const weekdays = [1, 2, 3, 4, 5];
+
+  assert.equal(isScheduledWorkday('2026-12-19', weekdays), false);
+  assert.equal(isScheduledWorkday('2026-12-20', weekdays), false);
+  assert.equal(isScheduledWorkday('2026-12-21', weekdays), true);
+  assert.equal(isScheduledWorkday('2026-12-20', [0, 1, 2, 3, 4, 5, 6]), true);
+  assert.equal(isScheduledWorkday('2026-02-31', weekdays), false);
+});
+
+test('full backup CSV round-trips orders, workdays, settings, and open order data', () => {
+  const data = {
+    orders: [{ id: 8, date: '2026-12-17', requested: 24, missing: [2], store: 'A1' }],
+    days: [{ date: '2026-12-17', target: 1200, breaks: [{ s: '12:00:00', e: '12:30:00' }], downtimes: [{ s: '13:00:00', e: '13:10:00', reason: 'Battery, "change"\nreplacement' }], breakSuggestionDismissed: true }],
+    meta: [
+      { k: 'target', v: 1200 },
+      { k: 'current', v: { date: '2026-12-17', requested: 10, parts: [], store: 'OPEN' } },
+      { k: 'preferences', v: { profile: { name: 'Umar', role: 'Picker' }, breakSuggestion: { enabled: true, threshold: 50 }, workingDays: [1, 2, 3, 4, 5] } }
+    ]
+  };
+
+  assert.deepEqual(parseBackupCsv(createBackupCsv(data, '2026-12-18T00:00:00.000Z')), data);
+});
+
+test('backup parser rejects unsupported versions and duplicate primary keys', () => {
+  const data = { orders: [{ id: 1, date: '2026-12-17', requested: 1 }], days: [], meta: [] };
+  const backup = createBackupCsv(data, '2026-12-18T00:00:00.000Z');
+  const legacyPreferences = { k: 'preferences', v: { profile: { name: '', role: '' }, breakSuggestion: { enabled: true, threshold: 50 } } };
+  const legacyBackup = parseBackupCsv(createBackupCsv({ orders: [], days: [], meta: [legacyPreferences] }));
+
+  assert.throws(() => parseBackupCsv(backup.replace('backup,version,1', 'backup,version,2')), /version is not supported/);
+  assert.throws(() => parseBackupCsv(createBackupCsv({ ...data, orders: [...data.orders, ...data.orders] })), /duplicate order keys/);
+  assert.throws(() => parseBackupCsv(createBackupCsv({ orders: [{ id: 2, date: '2026-12-17', requested: 1, store: '<script>' }], days: [], meta: [] })), /invalid order record/);
+  assert.throws(() => parseBackupCsv(createBackupCsv({ orders: [], days: [], meta: [{ k: 'preferences', v: { profile: { name: '', role: '' }, breakSuggestion: { enabled: true, threshold: 101 } } }] })), /invalid settings record/);
+  assert.throws(() => parseBackupCsv(createBackupCsv({ orders: [], days: [], meta: [{ k: 'preferences', v: { profile: { name: '', role: '' }, breakSuggestion: { enabled: true, threshold: 50 }, workingDays: [1, 1] } }] })), /invalid settings record/);
+  assert.throws(() => parseBackupCsv(createBackupCsv({ orders: [], days: [], meta: [{ k: 'preferences', v: { profile: { name: '', role: '' }, breakSuggestion: { enabled: true, threshold: 50 }, workingDays: null } }] })), /invalid settings record/);
+  assert.deepEqual(normalizePreferences(legacyBackup.meta[0].v).workingDays, [1, 2, 3, 4, 5]);
 });
