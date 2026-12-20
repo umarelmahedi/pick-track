@@ -23,6 +23,13 @@ header:before{position:absolute;z-index:-1;inset:0;background:linear-gradient(11
 .today-button{display:flex;min-width:86px;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:0 12px;border:1px solid #b4cf4a;border-radius:8px;background:var(--amber);color:var(--amber-ink);font-size:14px;box-shadow:0 3px 0 #71891e}
 .today-button:active{box-shadow:0 1px 0 #71891e}
 .today-button .ui-icon{width:17px;height:17px;color:var(--amber-ink)}
+@media(max-width:520px){
+  #heroSec .hero{padding:8px 10px 12px}
+  #heroSec .grid3{height:auto;align-items:center}
+  #heroSec .hero .stat{display:block;min-height:0}
+  #heroSec .bar{height:7px;margin:12px 0 8px}
+  #heroSec .pct{font-size:11px;line-height:1.2}
+}
 @media(max-width:380px){
   .brand .logo{height:38px;max-width:128px}
   .brand-tag{gap:5px;padding:7px 8px;font-size:8px}
@@ -217,7 +224,7 @@ nav button.on{color:var(--ink)}nav button.on svg{background:linear-gradient(180d
 .note:empty{display:none}
 
 /* summary card: the shared .stat tile must not paint a white box inside the navy card */
-.hero .stat{background:none;border:0;box-shadow:none;padding:0;border-radius:0}
+.hero .stat{display:block;min-height:0;background:none;border:0;box-shadow:none;padding:0;border-radius:0}
 .hero .stat b{color:#fff;font-size:32px;font-weight:800}
 .hero .stat:first-child b{color:var(--amber)}
 .hero .stat span{color:#c9d8ac}
@@ -265,7 +272,7 @@ details[open]>summary .peek{display:none}
 #heroSec summary:after{border-color:#c9d8ac}
 #heroSec .section-icon{background:#ffffff20;color:var(--amber)}
 #heroSec .chip{background:#ffffff22;color:#eef3e2}
-#heroSec .hero{background:none;box-shadow:none;border-radius:0;margin:0;padding:4px 14px 20px}
+#heroSec .hero{background:none;box-shadow:none;border-radius:0;margin:0;padding:10px 14px 14px}
 #stats{padding:0 14px 16px}
 #stats .stat{background:var(--soft);border:0;box-shadow:none}
 #list{padding:0 14px 4px}
@@ -390,6 +397,9 @@ button.primary{font-weight:750}
   #shift>summary{font-size:15px;gap:8px}
   #sumStat{font-size:11px;white-space:nowrap}
   .grid3{gap:4px}
+  #heroSec .hero{padding:8px 10px 12px}
+  #heroSec .bar{height:7px;margin:12px 0 8px}
+  #heroSec .pct{font-size:11px;line-height:1.2}
   .grid3 b,.hero .stat b{font-size:26px}
   #list li.o{padding:12px;border-radius:8px}
   .dialog-fields{grid-template-columns:1fr}.dialog-time-grid{grid-column:1;grid-template-columns:1fr 1fr}.dialog-fields #eCageField{grid-column:1}.form-dialog form{padding:16px}.dialog-actions{grid-template-columns:1fr 1fr}.bulk-label textarea{min-height:150px}
@@ -539,8 +549,12 @@ button:not(:disabled){transition:transform .12s,box-shadow .12s,border-color .15
   .section-icon{flex-basis:30px;width:30px;height:30px;border-radius:9px}
   .section-icon .ui-icon{width:16px;height:16px}
   .chip{padding:3px 7px;font-size:10px}
-  #heroSec .hero{padding:16px 10px 14px}
+  #heroSec .hero{padding:8px 10px 12px}
   .grid3{gap:2px}
+  #heroSec .hero{padding:8px 10px 12px}
+  #heroSec .grid3{height:auto;align-items:center}
+  #heroSec .bar{height:7px;margin:12px 0 8px}
+  #heroSec .pct{font-size:11px;line-height:1.2}
   .start-order-fields{grid-template-columns:1fr}
   .hero .stat{min-width:0}
   .hero .stat b{font-size:clamp(17px,7vw,21px);letter-spacing:-.045em;white-space:nowrap}
