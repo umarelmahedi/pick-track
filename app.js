@@ -415,9 +415,11 @@ function render() {
   const cell = (v, l) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`;
   $('#hero').innerHTML = '<div class="hero"><div class="grid3">' + cell(n0(s.picked), 'Picked') + cell(n0(s.target), 'Daily target') + cell(n0(s.remaining), 'Remaining') +
     '</div><div class="bar"><div style="width:' + Math.min(100, s.targetPct) + '%"></div></div><div class="pct">' + s.targetPct.toFixed(1) + '% of target</div></div>';
-  $('#stats').innerHTML = '<div class="grid">' +
-    cell(s.n, 'Orders') + cell(n0(s.req), 'Requested') + cell(n0(s.short), 'Shortage') + cell(s.prod.toFixed(1) + '%', 'Pick rate') +
-    cell(s.pph == null ? '-' : s.pph.toFixed(1), 'Pieces / hour') + cell(s.avgTime == null ? '-' : fmtDur(Math.round(s.avgTime)), 'Avg time / order') + '</div>';
+  const statCard = (icon, value, label, tone = '') => `<div class="stat ${tone}"><span class="stat-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-${icon}"></use></svg></span><div><b>${value}</b><span>${label}</span></div></div>`;
+  $('#stats').innerHTML = '<div class="grid stats-grid">' +
+    statCard('package', s.n, 'Orders') + statCard('order', n0(s.req), 'Requested') + statCard('close', n0(s.short), 'Shortage', 'stat-warn') +
+    statCard('chart', s.prod.toFixed(1) + '%', 'Pick rate', 'stat-good') + statCard('clock', s.pph == null ? '-' : s.pph.toFixed(1), 'Pieces / hour', 'stat-good') +
+    statCard('timer', s.avgTime == null ? '-' : fmtDur(Math.round(s.avgTime)), 'Avg time / order') + '</div>';
   $('#count').textContent = String(s.n); $('#heroChip').textContent = n0(s.picked) + ' / ' + n0(s.target); $('#repDate').textContent = fmtDate(date);
   $('#list').innerHTML = orders.length ? orders.map((o, i) => ({ o, i })).reverse().map(({ o, i }) => {
     const st = statusOf(o.requested, o.found);
@@ -661,7 +663,7 @@ function renderCur() {
   const m = curMissing();
   $('#pReq').textContent = cur.requested; $('#pMiss').textContent = m; $('#pRem').textContent = cur.requested - m;
   $('#pStarted').textContent = 'Started at ' + fmtOrderTime(cur.ts);
-  $('#entries').innerHTML = cur.parts.map((n, i) => `<li><span>#${i + 1}</span><input type="text" inputmode="numeric" pattern="[0-9]*" value="${n}" data-i="${i}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="Missing entry ${i + 1}"><button class="del" data-d="${i}">Delete</button></li>`).join('');
+  $('#entries').innerHTML = cur.parts.map((n, i) => `<li><span class="entry-number">#${i + 1}</span><input type="text" inputmode="numeric" pattern="[0-9]*" value="${n}" data-i="${i}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="Missing entry ${i + 1}"><button class="del icon-button" data-d="${i}" aria-label="Delete missing entry ${i + 1}"><svg class="ui-icon" aria-hidden="true"><use href="#i-trash"></use></svg><span>Delete</span></button></li>`).join('');
   if (document.activeElement !== $('#wms')) $('#wms').value = cur.wms || '';
   if (document.activeElement !== $('#pStore')) $('#pStore').value = cur.store || '';
   updateCurWarn();

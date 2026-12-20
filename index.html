@@ -42,6 +42,7 @@
   <symbol id="i-battery" viewBox="0 0 24 24"><rect x="3" y="7" width="17" height="10" rx="2"/><path d="M22 10v4M7 10v4m4-4v4m4-4v4"/></symbol>
   <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V3h8v3M19 6l-1 15H6L5 6M10 10v7M14 10v7"/></symbol>
+  <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6M12 2v3"/></symbol>
 </svg>
 <header>
   <div class="header-inner">
@@ -95,27 +96,28 @@
   <details id="startSec">
     <summary><span class="summary-title"><span class="section-icon"><svg class="ui-icon"><use href="#i-order"></use></svg></span><span>Start new order</span></span><span class="chip" id="startChip"></span></summary>
     <form id="addForm" autocomplete="off">
-      <label>Requested<input id="req" type="text" inputmode="numeric" pattern="[0-9]*" enterkeyhint="go" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></label>
-      <label>Store number <small>(optional)</small><input id="store" type="text" inputmode="numeric" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="e.g. 4521" maxlength="12"></label>
-      <div id="storeWarn" class="cagewarn" hidden><b>No four-sided cages</b><span id="storeWarnText"></span></div>
-      <button type="submit" class="primary icon-button"><svg class="ui-icon"><use href="#i-play"></use></svg><span>Start order</span></button>
+      <div class="start-order-heading"><span class="start-order-mark"><svg class="ui-icon" aria-hidden="true"><use href="#i-order"></use></svg></span><div><b>New picking order</b><span>Enter the details before you begin</span></div></div>
+      <div class="start-order-fields">
+        <label><span class="field-label">Requested</span><input id="req" type="text" inputmode="numeric" pattern="[0-9]*" enterkeyhint="go" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="e.g. 25"></label>
+        <label><span class="field-label">Store number <small>(optional)</small></span><input id="store" type="text" inputmode="numeric" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="e.g. 4521" maxlength="12"></label>
+      </div>
+      <div id="storeWarn" class="cagewarn" hidden><b><svg class="ui-icon" aria-hidden="true"><use href="#i-battery"></use></svg>No four-sided cages</b><span id="storeWarnText"></span></div>
+      <button type="submit" class="primary icon-button start-order-button"><svg class="ui-icon" aria-hidden="true"><use href="#i-play"></use></svg><span>Start order</span></button>
       <p id="err" role="alert"></p>
       <p id="addNote" class="note"></p>
     </form>
   </details>
   <details id="openSec">
     <summary><span class="summary-title"><span class="section-icon"><svg class="ui-icon"><use href="#i-package"></use></svg></span><span>Open order</span></span><span class="chip" id="openChip"></span></summary>
-    <div id="pick" class="off">
-      <div class="stateRow"><span class="state">ORDER OPEN</span><span id="pTimer" class="timer" aria-label="Elapsed order duration" title="Elapsed order duration">00:00</span></div>
-      <p id="pStarted" class="note"></p>
+    <div id="pick" class="off open-order-card">
+      <div class="open-order-heading"><div class="open-order-state"><span class="open-order-mark"><svg class="ui-icon" aria-hidden="true"><use href="#i-package"></use></svg></span><div><span class="state">ORDER OPEN</span><p id="pStarted" class="note"></p></div></div><span id="pTimer" class="timer" aria-label="Elapsed order duration" title="Elapsed order duration">00:00</span></div>
       <div id="pWarn" class="cagewarn" hidden><b>NO FOUR-SIDED CAGES</b><span id="pWarnText"></span><label class="chk"><input type="checkbox" id="cageOk"> I have chosen the right cage</label></div>
-      <div class="live"><div><span>Requested</span><b id="pReq"></b></div><div><span>Total missing</span><b id="pMiss"></b></div><div><span>Remaining expected</span><b id="pRem"></b></div></div>
+      <div class="live open-order-metrics"><div><span>Requested</span><b id="pReq"></b></div><div><span>Total missing</span><b id="pMiss"></b></div><div><span>Remaining expected</span><b id="pRem"></b></div></div>
       <p id="pNote" class="note"></p>
-      <div class="addrow"><input id="qty" type="text" inputmode="numeric" pattern="[0-9]*" placeholder="Missing qty" enterkeyhint="done" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"><button id="qAdd" class="icon-button"><svg class="ui-icon"><use href="#i-plus"></use></svg><span>Add</span></button></div>
+      <div class="missing-entry-panel"><div class="panel-heading"><div><b>Missing pieces</b><span>Add what could not be found</span></div></div><div class="addrow"><input id="qty" type="text" inputmode="numeric" pattern="[0-9]*" placeholder="Quantity" enterkeyhint="done" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"><button id="qAdd" class="icon-button"><svg class="ui-icon" aria-hidden="true"><use href="#i-plus"></use></svg><span>Add</span></button></div></div>
       <p id="pErr" role="alert"></p>
       <ul id="entries"></ul>
-      <label class="wmsl">Store number <small>(optional)</small><input id="pStore" type="text" inputmode="numeric" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="e.g. 4521" maxlength="12"></label>
-      <label class="wmsl">WMS performance % <small>(optional, from the WMS)</small><input id="wms" type="text" inputmode="decimal" placeholder="e.g. 96.5" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></label>
+      <div class="open-order-details"><label class="wmsl">Store number <small>(optional)</small><input id="pStore" type="text" inputmode="numeric" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="e.g. 4521" maxlength="12"></label><label class="wmsl">WMS performance % <small>(optional, from the WMS)</small><input id="wms" type="text" inputmode="decimal" placeholder="e.g. 96.5" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></label></div>
       <button id="confirm" class="primary icon-button"><svg class="ui-icon"><use href="#i-check"></use></svg><span>Complete Order</span></button>
       <button id="cancel" class="del icon-button"><svg class="ui-icon"><use href="#i-close"></use></svg><span>Cancel order</span></button>
     </div>
