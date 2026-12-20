@@ -1,4 +1,4 @@
-const V = 'pick-track-v31';
+const V = 'pick-track-v33';
 const A = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'logo.png'];
 // Install: always fetch fresh copies (bypass the browser HTTP cache) so files never mix versions.
 self.addEventListener('install', e => {

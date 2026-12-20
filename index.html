@@ -43,7 +43,7 @@
 </svg>
 <header>
   <div class="header-inner">
-    <div class="brand"><img class="logo" src="logo.png" alt="Pick Track" onerror="this.parentNode.classList.add('nologo');this.remove()"><span class="brand-fallback">Pick Track</span><span class="brand-tag" aria-hidden="true"><span class="brand-dot"></span>SHIFT TRACKER</span></div>
+    <div class="brand"><img class="logo" src="logo.png" alt="Pick Track" onerror="this.parentNode.classList.add('nologo');this.remove()"><span class="brand-fallback">Pick Track</span><span class="brand-tag" aria-live="polite"><span class="brand-dot"></span><span id="headerStatus">Your profile</span></span></div>
     <div class="daterow">
       <label class="date-control"><span class="date-label">WORKDAY</span><input type="date" id="date" aria-label="Workday"></label>
       <button id="todayBtn" class="ghost today-button"><svg class="ui-icon" aria-hidden="true"><use href="#i-calendar"></use></svg><span>Today</span></button>
@@ -156,6 +156,7 @@
     <summary><span class="summary-title"><span class="section-icon"><svg class="ui-icon"><use href="#i-download"></use></svg></span><span>Export and backup</span></span></summary>
     <div class="pad backup-content">
       <p class="note backup-intro">Keep a copy of your complete Pick Track data so you can restore it on this device later.</p>
+      <p id="backupStatus" class="note" aria-live="polite"></p>
       <div class="backup-block backup-export">
         <div class="backup-block-title">
           <span class="backup-mark" aria-hidden="true"><svg class="ui-icon"><use href="#i-download"></use></svg></span>
@@ -227,9 +228,9 @@
   <div><span id="ver">Version 1.0.0</span><span>Developed by Umar Elmahedi</span></div>
 </footer>
 </main>
-<dialog id="dlg">
+<dialog id="dlg" aria-labelledby="editOrderTitle">
   <form method="dialog" id="editForm" autocomplete="off">
-    <h2>Edit order</h2>
+    <h2 id="editOrderTitle">Edit order</h2>
     <label>Requested<input id="eReq" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></label>
     <label>Total missing<input id="eMiss" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></label>
     <label>Store number <small>(optional)</small><input id="eStore" type="text" inputmode="numeric" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" maxlength="12"></label>
@@ -238,8 +239,8 @@
     <div class="btns"><button type="button" id="eCancel">Cancel</button><button type="submit" class="primary">Save changes</button></div>
   </form>
 </dialog>
-<nav>
-  <button data-tab="today" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h9"/></svg><span>Today</span></button>
+<nav aria-label="Primary navigation">
+  <button data-tab="today" class="on" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h9"/></svg><span>Today</span></button>
   <button data-tab="history"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>History</span></button>
   <button data-tab="reports"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg><span>Reports</span></button>
   <button data-tab="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.2"/><path d="M5 20c0-3.3 3.1-5.5 7-5.5s7 2.2 7 5.5"/></svg><span>Settings</span></button>

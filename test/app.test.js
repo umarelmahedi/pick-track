@@ -130,3 +130,17 @@ test('backup parser rejects unsupported versions and duplicate primary keys', ()
   assert.throws(() => parseBackupCsv(createBackupCsv({ orders: [], days: [], meta: [{ k: 'preferences', v: { profile: { name: '', role: '' }, breakSuggestion: { enabled: true, threshold: 50 }, workingDays: null } }] })), /invalid settings record/);
   assert.deepEqual(normalizePreferences(legacyBackup.meta[0].v).workingDays, [1, 2, 3, 4, 5]);
 });
+
+test('backup parser requires export metadata and rejects impossible workday dates', () => {
+  const data = { orders: [], days: [{ date: '2026-02-31', target: 1200 }], meta: [] };
+  const impossibleDateBackup = createBackupCsv(data, '2026-12-18T00:00:00.000Z');
+  assert.throws(() => parseBackupCsv(impossibleDateBackup), /invalid workday record/);
+
+  const validData = { orders: [], days: [], meta: [] };
+  const missingExportBackup = createBackupCsv(validData, '2026-12-18T00:00:00.000Z')
+    .replace(/backup,exportedAt,[^\r\n]*(?:\r\n|\n|$)/, '');
+  assert.throws(() => parseBackupCsv(missingExportBackup), /missing its export date record/);
+
+  const invalidExportBackup = createBackupCsv(validData, 'not-a-date');
+  assert.throws(() => parseBackupCsv(invalidExportBackup), /backup export date is invalid/);
+});

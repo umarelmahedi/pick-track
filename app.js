@@ -160,7 +160,11 @@ function createBackupCsv(data, exportedAt = new Date().toISOString()) {
   return rows.map(row => row.map(csvCell).join(',')).join('\r\n');
 }
 function parseBackupCsv(text) {
-  const validDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+  const validDate = value => {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const parsed = new Date(value + 'T00:00:00');
+    return !isNaN(parsed.getTime()) && ymd(parsed) === value;
+  };
   const validTime = value => value == null || value === '' || /^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(value);
   const validStores = value => Array.isArray(value) && value.every(store => typeof store === 'string' && cleanStore(store) === store);
   const validPreferences = value => value && typeof value === 'object' && !Array.isArray(value) &&
@@ -226,7 +230,7 @@ function parseBackupCsv(text) {
       if (key === 'version') {
         if (value !== BACKUP_VERSION) throw new Error('This backup version is not supported.');
         version = value;
-      } else if (typeof value !== 'string') throw new Error('The backup export date is invalid.');
+      } else if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(value) || isNaN(new Date(value).getTime())) throw new Error('The backup export date is invalid.');
       continue;
     }
     if (!Object.prototype.hasOwnProperty.call(keys, type)) throw new Error('CSV row ' + (index + 2) + ' has an unknown record type.');
@@ -269,6 +273,7 @@ function parseBackupCsv(text) {
     result[type === 'order' ? 'orders' : type === 'day' ? 'days' : 'meta'].push(value);
   }
   if (version !== BACKUP_VERSION) throw new Error('The backup is missing its version record.');
+  if (!backupKeys.has('exportedAt')) throw new Error('The backup is missing its export date record.');
   return result;
 }
 function wmsLine(os) {
@@ -351,6 +356,7 @@ function renderSettings() {
   $('#breakThreshold').value = preferences.breakSuggestion.threshold;
   $('#breakThreshold').disabled = !preferences.breakSuggestion.enabled;
   updateProfilePreview();
+  renderHeaderStatus();
 }
 async function savePreferences(e) {
   e.preventDefault();
@@ -460,6 +466,33 @@ const liveSec = () => isLive(day) ? nowSec() : null;
 const fmtHM = sec => Math.floor(sec / 3600) + 'h ' + String(Math.floor(sec % 3600 / 60)).padStart(2, '0') + 'm';
 const openBreak = () => { const b = day.breaks[day.breaks.length - 1]; return b && !b.e ? b : null; };
 const openDowntime = () => { const d = day.downtimes[day.downtimes.length - 1]; return d && !d.e ? d : null; };
+function renderHeaderStatus() {
+  const el = $('#headerStatus');
+  if (!el) return;
+  if (cur) {
+    const elapsed = Math.max(0, Math.floor((Date.now() - cur.ts) / 1000));
+    el.textContent = 'ORDER ' + fmtDur(elapsed);
+  } else if (day) {
+    const downtime = openDowntime(), breakTime = openBreak();
+    if (downtime) {
+      el.textContent = 'DOWNTIME ' + fmtDur(span(secOf(downtime.s), nowSec()));
+    } else if (breakTime) {
+      el.textContent = 'BREAK ' + fmtDur(span(secOf(breakTime.s), nowSec()));
+    } else if (isLive(day)) {
+      const started = startMs(day);
+      el.textContent = 'SHIFT ' + fmtDur(Math.max(0, Math.floor((Date.now() - started) / 1000)));
+    } else {
+      el.textContent = preferences.profile.name || 'Your profile';
+    }
+  } else {
+    el.textContent = preferences.profile.name || 'Your profile';
+  }
+  const tag = el.closest('.brand-tag');
+  if (tag) {
+    const timerActive = !!cur || !!(day && (openBreak() || openDowntime() || isLive(day)));
+    tag.classList.toggle('is-timer', timerActive);
+  }
+}
 const fmtOrderTime = ms => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 function renderShift() {
   $('#target').value = day.target; $('#start').value = day.start ? day.start.slice(0, 5) : ''; $('#end').value = day.end ? day.end.slice(0, 5) : '';
@@ -636,6 +669,7 @@ function renderCur() {
   tick();
 }
 function tick() {
+  renderHeaderStatus();
   if (cur) { $('#pTimer').textContent = fmtDur(Math.max(0, Math.floor((Date.now() - cur.ts) / 1000))); $('#openChip').textContent = $('#pTimer').textContent; }
   if (!day) return;
   shiftControls();
@@ -722,7 +756,8 @@ async function showHistory() {
   const all = (await q('orders', 'readonly', s => s.getAll())).map(norm), ds = await q('days', 'readonly', s => s.getAll());
   const by = {}; all.forEach(o => (by[o.date] = by[o.date] || []).push(o));
   const meta = Object.fromEntries(ds.map(d => [d.date, d]));
-  const rows = Object.keys(by).sort().reverse().map(d => ({ d, s: stats(by[d], meta[d]) }));
+  const workdayDates = new Set([...Object.keys(by), ...ds.map(d => d.date)]);
+  const rows = [...workdayDates].sort().reverse().map(d => ({ d, s: stats(by[d] || [], meta[d]) }));
   const top = Math.max(0, ...rows.map(r => r.s.picked));
   $('#days').innerHTML = rows.length ? rows.map(({ d, s }) => `<button class="row${s.picked === top && top ? ' best' : ''}" data-open="${d}">
     <b>${fmtDate(d)}${s.picked === top && top ? ' (most productive)' : ''}</b><b>${n0(s.picked)} picked</b>
@@ -738,15 +773,27 @@ function download(name, text) {
   a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 async function exportBackup() {
+  const exportedAt = new Date().toISOString();
   const [orders, days, meta] = await Promise.all([
     q('orders', 'readonly', s => s.getAll()),
     q('days', 'readonly', s => s.getAll()),
     q('meta', 'readonly', s => s.getAll())
   ]);
   const normalizedMeta = meta.map(record => record.k === 'preferences' ? { ...record, v: normalizePreferences(record.v) } : record);
-  download(`pick-track-backup-${ymd(new Date())}.csv`, createBackupCsv({ orders, days, meta: normalizedMeta }));
+  await q('meta', 'readwrite', s => s.put({ k: 'lastBackupExport', v: exportedAt }));
+  normalizedMeta.push({ k: 'lastBackupExport', v: exportedAt });
+  download(`pick-track-backup-${ymd(new Date())}.csv`, createBackupCsv({ orders, days, meta: normalizedMeta }, exportedAt));
+  renderBackupStatus(exportedAt);
 }
 let backupData = null;
+function renderBackupStatus(value) {
+  const el = $('#backupStatus');
+  if (!value) { el.textContent = 'No backup exported from this device yet.'; return; }
+  const date = new Date(value);
+  el.textContent = isNaN(date.getTime())
+    ? 'Backup export date unavailable.'
+    : 'Last backup exported ' + date.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) + '.';
+}
 async function onBackupFile() {
   const file = $('#backupFile').files[0];
   backupData = null; $('#backupRestore').disabled = true; $('#backupError').textContent = ''; $('#backupPreview').textContent = '';
@@ -810,6 +857,8 @@ async function init() {
   const m2 = await q('meta', 'readonly', s => s.get('noFour')); if (m2) defNoFour = m2.v || [];
   const savedPreferences = await q('meta', 'readonly', s => s.get('preferences'));
   preferences = normalizePreferences(savedPreferences ? savedPreferences.v : DEFAULT_PREFERENCES);
+  const lastBackupExport = await q('meta', 'readonly', s => s.get('lastBackupExport'));
+  renderBackupStatus(lastBackupExport ? lastBackupExport.v : null);
   renderSettings();
   const c = await q('meta', 'readonly', s => s.get('current')); cur = c ? c.v : null;
   await refreshRun(); date = cur ? cur.date : (runDate || ymd(new Date())); await load();
@@ -879,7 +928,10 @@ async function init() {
     }
   });
   document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
-    document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
+    document.querySelectorAll('nav button').forEach(x => {
+      x.classList.toggle('on', x === b);
+      if (x === b) x.setAttribute('aria-current', 'page'); else x.removeAttribute('aria-current');
+    });
     ['today', 'history', 'reports', 'settings'].forEach(t => $('#tab-' + t).hidden = t !== b.dataset.tab);
     window.scrollTo(0, 0);
     if (b.dataset.tab === 'history') showHistory();
@@ -920,7 +972,10 @@ async function init() {
   if ('serviceWorker' in navigator) {
     const had = !!navigator.serviceWorker.controller; let reloaded = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !reloaded) { reloaded = true; location.reload(); } });
-    navigator.serviceWorker.register('sw.js').then(reg => document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update(); }));
+    navigator.serviceWorker.register('sw.js').then(reg => {
+      reg.addEventListener('updatefound', () => toast('Pick Track update downloading'));
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update(); });
+    });
   }
 }
 if (typeof document !== 'undefined') init().catch(e => { document.body.insertAdjacentHTML('afterbegin', '<p style="padding:16px;color:#b3261e">Storage could not be opened: ' + e + '</p>'); });

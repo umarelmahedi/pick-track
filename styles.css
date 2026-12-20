@@ -3,35 +3,40 @@
 @media(prefers-color-scheme:dark){:root{--bg:#0c1207;--card:#162010;--ink:#eef3e2;--mute:#a1ad8a;--line:#2a371b;--soft:#1e2a13;--navy:#121c08;--navy2:#2b4310;--ok:#7ed957;--warn:#fbbf24;--bad:#f87171;--ok-bg:#12331f;--warn-bg:#3b2c0c;--bad-bg:#3d1b1b;--sh:0 1px 2px #0008}}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.002em;-webkit-font-smoothing:antialiased;padding-bottom:calc(92px + env(safe-area-inset-bottom))}
-header{position:sticky;top:0;z-index:5;isolation:isolate;overflow:hidden;background:radial-gradient(ellipse at 82% -75%,#9bbd3d50,transparent 58%),linear-gradient(145deg,#17280b,var(--navy2));color:#fff;padding:calc(env(safe-area-inset-top) + 8px) 14px 11px;border-bottom:1px solid #ffffff26;box-shadow:0 6px 22px #16200a38}
-header:before{position:absolute;z-index:-1;top:-105px;right:0;width:min(250px,100vw);height:min(250px,100vw);border:1px solid #ffffff12;border-radius:50%;box-shadow:0 0 0 22px #ffffff08,0 0 0 46px #ffffff05;content:""}
+header{position:sticky;top:0;z-index:5;isolation:isolate;overflow:hidden;background:linear-gradient(135deg,#14260a 0%,#29450f 72%,#355818 100%);color:#fff;padding:calc(env(safe-area-inset-top) + 10px) 14px 12px;border-bottom:1px solid #b9d15a38;box-shadow:0 8px 28px #16200a45}
+header:before{position:absolute;z-index:-1;inset:0;background:linear-gradient(115deg,transparent 0 72%,#a6c14110 72% 73%,transparent 73%),repeating-linear-gradient(90deg,#ffffff05 0 1px,transparent 1px 48px);content:""}
 .header-inner{position:relative;z-index:1;max-width:640px;margin:0 auto}
-.brand{display:flex;align-items:center;justify-content:space-between;gap:8px;max-width:none;margin:0 auto 9px;font-weight:800;font-size:20px;letter-spacing:-.01em}
-.brand.nologo:before{content:"";width:12px;height:12px;flex:none;border-radius:4px;background:var(--amber)}
+.brand{display:flex;align-items:center;justify-content:space-between;gap:12px;max-width:none;margin:0 auto 10px;font-weight:800;font-size:20px}
+.brand.nologo:before{content:"";width:12px;height:12px;flex:none;border-radius:3px;background:var(--amber)}
 .brand-fallback{display:none}.brand.nologo .brand-fallback{display:inline;margin-right:auto}
-.brand-tag{display:inline-flex;align-items:center;gap:6px;flex:none;padding:7px 9px;border:1px solid #ffffff2a;border-radius:999px;background:#ffffff12;color:#e4edcf;font-size:9px;font-weight:800;letter-spacing:.09em;line-height:1;white-space:nowrap}
-.brand-dot{width:7px;height:7px;border-radius:50%;background:var(--amber);box-shadow:0 0 0 3px #a6c14124}
-.brand .logo{height:36px;width:auto;max-width:108px;padding:2px 5px;border:1px solid #ffffff24;border-radius:10px;background:#fff;object-fit:contain}
-.daterow{display:flex;align-items:stretch;gap:9px;max-width:none;margin:0}
-.date-control{display:grid;flex:1;min-width:0;align-content:center;gap:1px;padding:5px 11px;border:1px solid #ffffff30;border-radius:15px;background:#ffffff12;color:#fff}
-.date-label{font-size:9px;font-weight:800;letter-spacing:.12em;line-height:1.2;color:#d4e1bc}
-.header-inner .daterow .date-control input{width:100%;min-width:0;min-height:30px;margin:0;padding:1px 0;border:0;border-radius:0;background:transparent;color:#fff;color-scheme:dark;font-size:16px;font-weight:700;line-height:1.2}
+.brand-tag{display:inline-flex;align-items:center;gap:7px;flex:none;max-width:62%;min-width:0;padding:7px 9px;border-left:2px solid var(--amber);background:#ffffff0d;color:#edf5dc;font-size:9px;font-weight:800;letter-spacing:.11em;line-height:1;white-space:nowrap}
+.brand-tag>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.brand-tag.is-timer{color:#fff;border-left-color:#e7f3a8;background:#a6c14118;font-variant-numeric:tabular-nums;letter-spacing:.06em}
+.brand-dot{width:6px;height:6px;border-radius:50%;background:var(--amber);box-shadow:0 0 0 3px #a6c14120}
+.brand .logo{height:42px;width:auto;max-width:150px;padding:4px 7px;border:1px solid #ffffff30;border-radius:8px;background:#fff;object-fit:contain;box-shadow:0 5px 16px #0a12045c}
+.daterow{display:flex;align-items:center;gap:8px;max-width:none;margin:0;padding:6px;border:1px solid #ffffff24;border-radius:12px;background:#10200675;box-shadow:inset 0 1px #ffffff0a}
+.date-control{display:grid;flex:1;min-width:0;align-content:center;gap:1px;padding:4px 10px;border:0;border-radius:8px;background:transparent;color:#fff}
+.date-label{font-size:9px;font-weight:800;letter-spacing:.12em;line-height:1.2;color:#cdddb1}
+.header-inner .daterow .date-control input{width:100%;min-width:0;min-height:32px;margin:0;padding:0;border:0;border-radius:0;background:transparent;color:#fff;color-scheme:dark;font-size:16px;font-weight:800;line-height:1.2}
 .header-inner .daterow .date-control input:focus{border-color:transparent;box-shadow:none}
-.date-control:focus-within{outline:3px solid #d4e1bc;outline-offset:2px}
-.today-button{display:flex;min-width:80px;align-items:center;justify-content:center;gap:7px;min-height:54px;padding:0 13px;border:1px solid #ffffff30;border-radius:15px;background:#ffffff12;color:#fff;font-size:14px;box-shadow:none}
-.today-button .ui-icon{width:17px;height:17px;color:var(--amber)}
+.date-control:focus-within{outline:2px solid #d4e1bc;outline-offset:-1px}
+.today-button{display:flex;min-width:86px;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:0 12px;border:1px solid #b4cf4a;border-radius:8px;background:var(--amber);color:var(--amber-ink);font-size:14px;box-shadow:0 3px 0 #71891e}
+.today-button:active{box-shadow:0 1px 0 #71891e}
+.today-button .ui-icon{width:17px;height:17px;color:var(--amber-ink)}
 @media(max-width:380px){
-  .brand .logo{height:34px;max-width:102px}
-  .brand-tag{gap:5px;padding:7px;font-size:8px}
-  .today-button{min-width:74px;padding:0 9px;font-size:13px}
+  .brand .logo{height:38px;max-width:128px}
+  .brand-tag{gap:5px;padding:7px 8px;font-size:8px}
+  .today-button{min-width:78px;padding:0 9px;font-size:13px}
 }
 @media(max-width:280px){
+  .brand{margin-bottom:8px}
   .brand-tag{display:none}
-  .daterow{gap:7px}
-  .date-control{padding-right:8px;padding-left:8px}
-  .header-inner .daterow .date-control input{font-size:12px}
-  .today-button{min-width:56px;padding:0 8px}
-  .today-button .ui-icon{display:none}
+  .brand .logo{height:36px;max-width:118px}
+  .daterow{gap:5px;padding:5px}
+  .date-control{padding-right:7px;padding-left:7px}
+  .header-inner .daterow .date-control input{font-size:13px}
+  .today-button{min-width:62px;padding:0 7px}
+  .today-button span{display:none}
 }
 main{max-width:640px;margin:0 auto;padding:18px 16px 28px}
 input,textarea,button{font:inherit}
