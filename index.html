@@ -40,6 +40,8 @@
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
   <symbol id="i-battery" viewBox="0 0 24 24"><rect x="3" y="7" width="17" height="10" rx="2"/><path d="M22 10v4M7 10v4m4-4v4m4-4v4"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V3h8v3M19 6l-1 15H6L5 6M10 10v7M14 10v7"/></symbol>
 </svg>
 <header>
   <div class="header-inner">
@@ -124,20 +126,7 @@
   </details>
   <details id="ordersSec" open>
     <summary><span class="summary-title"><span class="section-icon"><svg class="ui-icon"><use href="#i-list"></use></svg></span><span>Orders</span></span><span class="chip" id="count"></span></summary>
-    <details class="inner" id="manualSec">
-      <summary><span class="summary-title"><span class="section-icon"><svg class="ui-icon"><use href="#i-plus"></use></svg></span><span>Add missed orders</span></span></summary>
-      <div class="pad manual-content">
-        <p class="note">Add orders you completed but forgot to record. Enter one order per line; they will be saved to the selected workday.</p>
-        <div class="manual-guide">
-          <span class="manual-guide-label">LINE FORMAT</span>
-          <code>Requested   Missing   WMS %   Store</code>
-          <p>Store is optional. Use <b>-</b> when WMS is unknown but you want to enter a store. Leading zeros in store numbers are kept.</p>
-        </div>
-        <textarea id="bulk" rows="4" placeholder="25 3 96.5 4521&#10;40 0 - 07123&#10;12 1" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="Missed orders, one per line"></textarea>
-        <p id="bulkErr" role="alert"></p>
-        <button id="bulkAdd" class="primary icon-button"><svg class="ui-icon"><use href="#i-plus"></use></svg><span>Add missed orders to this day</span></button>
-      </div>
-    </details>
+    <button id="openBulkDialog" type="button" class="manual-open icon-button"><svg class="ui-icon" aria-hidden="true"><use href="#i-plus"></use></svg><span>Add missed orders</span></button>
     <ul id="list"></ul>
   </details>
 </section>
@@ -228,15 +217,34 @@
   <div><span id="ver">Version 1.0.0</span><span>Developed by Umar Elmahedi</span></div>
 </footer>
 </main>
-<dialog id="dlg" aria-labelledby="editOrderTitle">
+<dialog id="dlg" class="form-dialog" aria-labelledby="editOrderTitle">
   <form method="dialog" id="editForm" autocomplete="off">
-    <h2 id="editOrderTitle">Edit order</h2>
-    <label>Requested<input id="eReq" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></label>
-    <label>Total missing<input id="eMiss" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></label>
-    <label>Store number <small>(optional)</small><input id="eStore" type="text" inputmode="numeric" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" maxlength="12"></label>
-    <label>WMS performance % <small>(optional)</small><input id="eWms" type="text" inputmode="decimal" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></label>
+    <div class="dialog-heading"><span class="dialog-mark"><svg class="ui-icon" aria-hidden="true"><use href="#i-edit"></use></svg></span><div><h2 id="editOrderTitle">Edit order</h2><p>Update every detail shown on this order.</p></div></div>
+    <div class="dialog-fields">
+      <label>Requested<input id="eReq" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></label>
+      <label>Total missing<input id="eMiss" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></label>
+      <label>Store number <small>(optional)</small><input id="eStore" type="text" inputmode="numeric" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" maxlength="12"></label>
+      <label>WMS performance % <small>(optional)</small><input id="eWms" type="text" inputmode="decimal" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></label>
+      <label id="eCageField" class="settings-toggle"><span><b>Right cage confirmed</b><small>Mark this if the store accepted the chosen cage.</small></span><input id="eCageOk" type="checkbox"></label>
+      <div class="dialog-time-grid" id="eTimeFields"><label>Started at<input id="eStart" type="time" step="1"></label><label>Finished at<input id="eFinish" type="time" step="1"></label></div>
+    </div>
     <p id="eErr" role="alert"></p>
-    <div class="btns"><button type="button" id="eCancel">Cancel</button><button type="submit" class="primary">Save changes</button></div>
+    <div class="dialog-actions"><button type="button" id="eCancel" class="secondary-button"><svg class="ui-icon" aria-hidden="true"><use href="#i-close"></use></svg><span>Cancel</span></button><button type="submit" class="primary icon-button"><svg class="ui-icon" aria-hidden="true"><use href="#i-check"></use></svg><span>Save changes</span></button></div>
+  </form>
+</dialog>
+<dialog id="bulkDlg" class="form-dialog" aria-labelledby="bulkDialogTitle">
+  <form method="dialog" id="bulkForm" autocomplete="off">
+    <div class="dialog-heading"><span class="dialog-mark"><svg class="ui-icon" aria-hidden="true"><use href="#i-plus"></use></svg></span><div><h2 id="bulkDialogTitle">Add missed order</h2><p id="bulkDialogDate">Enter the order details for this workday.</p></div></div>
+    <div class="dialog-fields">
+      <label>Requested<input id="bulkReq" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="e.g. 25"></label>
+      <label>Total missing<input id="bulkMiss" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="e.g. 3"></label>
+      <label>Store number <small>(optional)</small><input id="bulkStore" type="text" inputmode="numeric" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" maxlength="12" placeholder="e.g. 04521"></label>
+      <label>WMS performance % <small>(optional)</small><input id="bulkWms" type="text" inputmode="decimal" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="e.g. 96.5"></label>
+      <label id="bulkCageField" class="settings-toggle cage-confirmation" hidden><span><b>Right cage confirmed</b><small>Store accepted the chosen cage.</small></span><input id="bulkCageOk" type="checkbox"></label>
+      <div class="dialog-time-grid"><label>Started at <small>(optional)</small><input id="bulkStart" type="time" step="1"></label><label>Finished at <small>(optional)</small><input id="bulkFinish" type="time" step="1"></label></div>
+    </div>
+    <p id="bulkErr" role="alert"></p>
+    <div class="dialog-actions"><button type="button" id="bulkCancel" class="secondary-button"><svg class="ui-icon" aria-hidden="true"><use href="#i-close"></use></svg><span>Cancel</span></button><button type="button" id="bulkAdd" class="primary icon-button"><svg class="ui-icon" aria-hidden="true"><use href="#i-plus"></use></svg><span>Add to this day</span></button></div>
   </form>
 </dialog>
 <nav aria-label="Primary navigation">

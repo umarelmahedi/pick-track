@@ -40,6 +40,13 @@ test('pieces per hour uses net working time after downtime', () => {
   assert.equal(result.pph, 80 / 7.75);
 });
 
+test('manual orders are excluded from average timed order duration', () => {
+  const manual = { requested: 25, found: 22, manual: true, startedAt: 1000, completedAt: 61000 };
+  const timed = { requested: 20, found: 20, startedAt: 1000, completedAt: 31000 };
+
+  assert.equal(stats([manual, timed], null).avgTime, 30);
+});
+
 test('daily report lists downtime reason and total duration', () => {
   const day = {
     start: '08:00:00',

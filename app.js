@@ -96,7 +96,7 @@ function stats(os, d, nowSec) {
     if (st === 'COMPLETE') s.complete++; else if (st === 'SHORT') s.shortN++; else s.noStock++;
   }
   s.timed = 0; s.timeTotal = 0;
-  for (const o of os) { const du = durOf(o); if (du != null) { s.timeTotal += du; s.timed++; } }
+  for (const o of os) { if (o.manual) continue; const du = durOf(o); if (du != null) { s.timeTotal += du; s.timed++; } }
   s.avgTime = s.timed ? s.timeTotal / s.timed : null;
   s.target = (d && d.target) || DEFAULT_TARGET;
   s.remaining = Math.max(0, s.target - s.picked);
@@ -437,7 +437,7 @@ function render() {
       ${times}
       <div class="om"><span class="metric"><span>Requested</span><b>${o.requested}</b></span><span class="metric"><span>Missing</span><b>${o.missingTotal}</b></span><span class="metric picked"><span>Picked</span><b>${o.found}</b></span></div>
       ${o.missing.length > 1 ? `<div class="order-missing">Missing entries: ${o.missing.join(' + ')}</div>` : ''}
-      <div class="acts"><button data-edit="${o.id}">Edit</button><button class="del" data-del="${o.id}">Delete</button></div></li>`;
+      <div class="acts"><button data-edit="${o.id}" class="icon-button"><svg class="ui-icon" aria-hidden="true"><use href="#i-edit"></use></svg><span>Edit</span></button><button class="del icon-button" data-del="${o.id}"><svg class="ui-icon" aria-hidden="true"><use href="#i-trash"></use></svg><span>Delete</span></button></div></li>`;
   }).join('') : '<li class="empty">No orders yet for this day. Enter the first one above.</li>';
   $('#report').value = dailyReport(date, orders, day, liveSec());
   $('#report').rows = Math.min(32, $('#report').value.split('\n').length + 1);
@@ -733,23 +733,37 @@ async function cancelOrder() {
 async function bulkAdd() {
   const err = m => { $('#bulkErr').textContent = m; };
   if (date > ymd(new Date())) { err('Orders cannot be added to a future date.'); return; }
-  const r = parseBulk($('#bulk').value);
-  if (r.errors.length) { err(r.errors.slice(0, 4).join(' ') + (r.errors.length > 4 ? ' (and more)' : '') + ' Nothing was added.'); return; }
-  if (!r.orders.length) { err('Type at least one order, one per line.'); return; }
-  if (!confirm('Add ' + r.orders.length + ' order' + (r.orders.length > 1 ? 's' : '') + ' to ' + fmtDate(date, true) + '?')) return;
-  const t0 = Date.now(), recs = r.orders.map((x, i) => {
-    const o = { date, requested: x.requested, missing: x.missing > 0 ? [x.missing] : [], ts: t0 + i, manual: true };
-    if (x.wms != null) o.wmsPerf = x.wms;
-    if (x.store) o.store = x.store;
-    return o;
-  });
-  await new Promise((res, rej) => {
-    const t = db.transaction('orders', 'readwrite'), s = t.objectStore('orders');
-    recs.forEach(o => { const rq = s.add(o); rq.onsuccess = () => { o.id = rq.result; }; });
-    t.oncomplete = res; t.onerror = t.onabort = () => rej(t.error);
-  });
-  recs.forEach(o => orders.push(norm(o)));
-  $('#bulk').value = ''; err(''); render(); toast(recs.length + ' order' + (recs.length > 1 ? 's' : '') + ' added');
+  const r = toInt($('#bulkReq').value), m = toInt($('#bulkMiss').value), w = parseWms($('#bulkWms').value);
+  const validation = validateMissing(r, m) || w.err;
+  if (validation) { err(validation); return; }
+  if (!confirm('Add this missed order to ' + fmtDate(date, true) + '?')) return;
+  const o = { date, requested: r, missing: m > 0 ? [m] : [], ts: Date.now(), manual: true };
+  const store = cleanStore($('#bulkStore').value);
+  if (store) o.store = store;
+  if (w.v != null) o.wmsPerf = w.v;
+  if (store && isRestricted(store, day.noFour)) {
+    o.noFour = true;
+    o.cageOk = $('#bulkCageOk').checked;
+  }
+  const started = $('#bulkStart').value, finished = $('#bulkFinish').value;
+  if (started) {
+    const startedAt = new Date(date + 'T' + (started.length === 5 ? started + ':00' : started)).getTime();
+    if (!Number.isFinite(startedAt)) { err('Enter a valid start time.'); return; }
+    o.startedAt = startedAt; o.ts = startedAt;
+    if (finished) {
+      const completedAt = new Date(date + 'T' + (finished.length === 5 ? finished + ':00' : finished)).getTime();
+      if (!Number.isFinite(completedAt)) { err('Enter a valid finish time.'); return; }
+      o.completedAt = completedAt;
+    }
+  } else if (finished) {
+    err('Enter a start time before adding a finish time.'); return;
+  }
+  o.id = await q('orders', 'readwrite', s => s.add(o));
+  orders.push(norm(o));
+  $('#bulkReq').value = $('#bulkMiss').value = $('#bulkStore').value = $('#bulkWms').value = '';
+  $('#bulkCageOk').checked = false; $('#bulkCageField').hidden = true;
+  $('#bulkStart').value = $('#bulkFinish').value = '';
+  err(''); render(); $('#bulkDlg').close(); toast('Missed order added');
 }
 const readFile = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(r.error); r.readAsText(f); });
 async function showHistory() {
@@ -894,6 +908,12 @@ async function init() {
   $('#cageOk').addEventListener('change', async () => { if (cur) { cur.cageOk = $('#cageOk').checked; await saveCur(); } });
   $('#noFour').addEventListener('change', async () => { day.noFour = parseStores($('#noFour').value); defNoFour = day.noFour.slice(); await q('meta', 'readwrite', s => s.put({ k: 'noFour', v: defNoFour })); await persistDay(); });
   $('#reopenBtn').onclick = reopenShift; $('#bannerReopen').onclick = reopenShift; $('#bulkAdd').onclick = bulkAdd;
+  $('#openBulkDialog').onclick = () => { $('#bulkDialogDate').textContent = 'Enter the order details for ' + fmtDate(date, true) + '.'; $('#bulkErr').textContent = ''; $('#bulkReq').value = $('#bulkMiss').value = $('#bulkStore').value = $('#bulkWms').value = ''; $('#bulkCageOk').checked = false; $('#bulkCageField').hidden = true; $('#bulkStart').value = $('#bulkFinish').value = ''; $('#bulkDlg').showModal(); setTimeout(() => $('#bulkReq').focus(), 0); };
+  $('#bulkStore').addEventListener('input', () => {
+    const store = cleanStore($('#bulkStore').value);
+    $('#bulkCageField').hidden = !isRestricted(store, day.noFour);
+  });
+  $('#bulkCancel').onclick = () => $('#bulkDlg').close();
   $('#goRunning').onclick = () => { if (runDate) { date = runDate; load(); } };
   document.addEventListener('visibilitychange', async () => { if (!document.hidden && db && day) { await refreshRun(); renderShift(); renderCur(); } });
   $('#startShift').onclick = startShift; $('#endShift').onclick = endShift; $('#breakBtn').onclick = toggleBreak; $('#downtimeBtn').onclick = toggleDowntime;
@@ -942,10 +962,25 @@ async function init() {
     if (e.target.dataset.del) {
       if (!confirm(`Delete order (requested ${o.requested}, missing ${o.missingTotal})? This cannot be undone.`)) return;
       await q('orders', 'readwrite', s => s.delete(id)); orders = orders.filter(x => x.id !== id); render(); toast('Order deleted');
-    } else { editing = o; $('#eReq').value = o.requested; $('#eMiss').value = o.missingTotal; $('#eStore').value = o.store || ''; $('#eWms').value = o.wmsPerf != null ? o.wmsPerf : ''; $('#eErr').textContent = ''; $('#dlg').showModal(); }
+    } else {
+      editing = o;
+      $('#eReq').value = o.requested; $('#eMiss').value = o.missingTotal;
+      $('#eStore').value = o.store || ''; $('#eWms').value = o.wmsPerf != null ? o.wmsPerf : '';
+      const restricted = isRestricted(o.store, day.noFour);
+      $('#eCageField').hidden = !restricted && !o.noFour;
+      $('#eCageOk').checked = !!o.cageOk;
+      $('#eTimeFields').hidden = o.startedAt == null;
+      if (o.startedAt) {
+        const start = new Date(o.startedAt), finish = o.completedAt ? new Date(o.completedAt) : null;
+        const timeValue = value => value ? String(value.getHours()).padStart(2, '0') + ':' + String(value.getMinutes()).padStart(2, '0') + ':' + String(value.getSeconds()).padStart(2, '0') : '';
+        $('#eStart').value = timeValue(start); $('#eFinish').value = timeValue(finish);
+      } else { $('#eStart').value = ''; $('#eFinish').value = ''; }
+      $('#eErr').textContent = ''; $('#dlg').showModal();
+    }
   });
   $('#eCancel').onclick = () => $('#dlg').close();
   $('#editForm').addEventListener('submit', async e => {
+    e.preventDefault();
     const r = toInt($('#eReq').value), m = toInt($('#eMiss').value), w = parseWms($('#eWms').value), err = validateMissing(r, m) || w.err;
     if (err) { e.preventDefault(); $('#eErr').textContent = err; return; }
     const rec = { id: editing.id, date: editing.date, requested: r, missing: m > 0 ? [m] : [], ts: editing.ts, startedAt: editing.startedAt, completedAt: editing.completedAt };
@@ -953,9 +988,24 @@ async function init() {
     if (editing.manual) rec.manual = true;
     if (editing.imported) rec.imported = true;
     const stv = cleanStore($('#eStore').value);
-    if (stv) { rec.store = stv; if (isRestricted(stv, day.noFour)) { rec.noFour = true; if (editing.cageOk) rec.cageOk = true; } }
+    if (stv) {
+      rec.store = stv;
+      if (isRestricted(stv, day.noFour)) {
+        rec.noFour = true;
+        rec.cageOk = $('#eCageOk').checked;
+      }
+    }
+    if (editing.startedAt && $('#eStart').value) {
+      const toTimestamp = value => value ? new Date(editing.date + 'T' + (value.length === 5 ? value + ':00' : value)).getTime() : null;
+      const startedAt = toTimestamp($('#eStart').value), completedAt = $('#eFinish').value ? toTimestamp($('#eFinish').value) : null;
+      if (!Number.isFinite(startedAt) || (completedAt != null && !Number.isFinite(completedAt))) { $('#eErr').textContent = 'Enter valid start and finish times.'; return; }
+      rec.startedAt = startedAt;
+      if (completedAt != null) rec.completedAt = completedAt;
+      else delete rec.completedAt;
+    }
     await q('orders', 'readwrite', s => s.put(rec));
-    orders = orders.map(x => x.id === rec.id ? norm(rec) : x); render(); toast('Order updated');
+    orders = orders.map(x => x.id === rec.id ? norm(rec) : x);
+    render(); $('#dlg').close(); toast('Order updated');
   });
   $('#days').addEventListener('click', e => { const b = e.target.closest('[data-open]'); if (!b) return; date = b.dataset.open; load(); document.querySelector('[data-tab=today]').click(); });
   $('#copyBtn').onclick = async () => {
