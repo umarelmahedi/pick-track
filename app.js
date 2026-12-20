@@ -465,8 +465,8 @@ function renderShift() {
   $('#target').value = day.target; $('#start').value = day.start ? day.start.slice(0, 5) : ''; $('#end').value = day.end ? day.end.slice(0, 5) : '';
   $('#noFour').value = (day.noFour || []).join(', '); updateStoreWarn();
   const ob = openBreak(), od = openDowntime(), bb = $('#breakBtn'), dbb = $('#downtimeBtn');
-  bb.textContent = ob ? 'End break' : 'Start break'; bb.classList.toggle('on', !!ob);
-  dbb.textContent = od ? 'End downtime' : 'Start downtime'; dbb.classList.toggle('on', !!od);
+  $('#breakBtnLabel').textContent = ob ? 'End break' : 'Start break'; $('#breakBtn use').setAttribute('href', ob ? '#i-stop' : '#i-play'); bb.classList.toggle('on', !!ob);
+  $('#downtimeBtnLabel').textContent = od ? 'End downtime' : 'Start downtime'; $('#downtimeBtn use').setAttribute('href', od ? '#i-stop' : '#i-play'); dbb.classList.toggle('on', !!od);
   shiftControls();
   let html = day.breaks.map((x, i) => {
     const open = !x.e;
