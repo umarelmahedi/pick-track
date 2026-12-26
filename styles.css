@@ -579,3 +579,21 @@ button:not(:disabled){transition:transform .12s,box-shadow .12s,border-color .15
   #shift .secHead{flex-wrap:wrap;gap:8px}
   #pick .live span{font-size:9px;letter-spacing:-.03em}
 }
+
+/* ---------- 1.2 refresh: pine and lime; violet marks downtime ---------- */
+:root{--bg:#eef3f1;--card:#fff;--ink:#10231f;--mute:#566b65;--line:#d8e3df;--soft:#e8f0ed;--navy:#0c3b33;--navy2:#14594b;--amber:#c8e65a;--amber2:#b5d63c;--amber-ink:#142404;--go:#14735c;--ring:#14735c;--dt:#5b3fc4;--dt-bg:#eeeaff;--sh:0 1px 3px #0c3b3312}
+@media(prefers-color-scheme:dark){:root{--bg:#081512;--card:#10221e;--ink:#e8f3ef;--mute:#93aca4;--line:#23403a;--soft:#17302a;--navy:#0c3b33;--navy2:#2a7563;--dt:#b9a8ff;--dt-bg:#27204a;--sh:none}
+details[open]>summary,.section-icon,.field-title .ui-icon,.entry-number,.stat-icon{color:#9fd9c6}}
+header{background:var(--navy);border-bottom:3px solid var(--amber);box-shadow:none}header:before{display:none}
+.daterow{background:#ffffff12;border-color:transparent;box-shadow:none}.date-label{letter-spacing:0;text-transform:capitalize;font-size:11px}
+.today-button,button,button.primary,#startShift,#endShift,.addrow button,.breakbtn.on{box-shadow:none}
+button{border-radius:12px}button.primary{background:var(--amber);border-color:var(--amber)}
+details{border-radius:16px;margin-bottom:14px}.section-icon{border-radius:50%}
+.hero{background:var(--navy);border-radius:0;margin:0}.grid3 b{font-size:38px}.bar{height:14px;border-radius:99px}.bar div{border-radius:99px;background:var(--amber)}
+.stat{border-left-width:1px;border-radius:14px}.stat>div>span{text-transform:none;letter-spacing:0;font-size:13px;font-weight:600}
+li.o{border-radius:16px;box-shadow:var(--sh)}
+#dtSec .section-icon,.tag.dt{background:var(--dt-bg);color:var(--dt)}
+#dtSec .sec{border-top:0}#downtimeBtn{background:var(--dt-bg);border-color:var(--dt);color:var(--dt)}#downtimeBtn.on{background:#5b3fc4;color:#fff}
+.dt-add{display:grid;gap:10px;padding:14px;border:1.5px dashed var(--line);border-radius:14px}#dtErr{margin:0;color:var(--bad);font-weight:600}#dtErr:empty{display:none}
+.order-downtime{display:grid;gap:2px;padding:10px 12px;border-radius:10px;background:var(--dt-bg);font-size:13px}.order-downtime b{color:var(--dt)}
+.during{display:block;color:var(--dt);font-weight:700}

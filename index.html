@@ -7,7 +7,7 @@
 <meta name="description" content="Offline-first picking order, shift, break, and downtime tracker.">
 <meta name="color-scheme" content="light dark">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#23360d">
+<meta name="theme-color" content="#0c3b33">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -84,13 +84,6 @@
       <button id="breakBtn" class="breakbtn icon-button"><svg class="ui-icon"><use href="#i-play"></use></svg><span id="breakBtnLabel">Start break</span></button>
       <ul id="breaks"></ul>
     </div>
-    <div class="sec downtime-panel">
-      <div class="secHead"><h3 class="subsection-title"><span class="section-icon"><svg class="ui-icon"><use href="#i-battery"></use></svg></span>Downtime</h3><span id="downtimeTotal"></span></div>
-      <label><span class="field-title">Reason <small>(optional)</small></span><input id="downtimeReason" type="text" maxlength="80" placeholder="e.g. Changing battery" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></label>
-      <button id="downtimeBtn" class="breakbtn icon-button"><svg class="ui-icon"><use href="#i-play"></use></svg><span id="downtimeBtnLabel">Start downtime</span></button>
-      <p class="note">Record battery changes or any other non-working time. Downtime is excluded from net working time and pieces per hour.</p>
-      <ul id="downtimes"></ul>
-    </div>
   </details>
   <div id="banner" class="banner" hidden><span id="bannerText"></span><button id="goRunning" hidden>Open running shift</button><button id="bannerStart" hidden>Start shift now</button><button id="bannerReopen" hidden>Reopen shift</button></div>
   <details id="startSec">
@@ -120,6 +113,16 @@
       <div class="open-order-details"><label class="wmsl">Store number <small>(optional)</small><input id="pStore" type="text" inputmode="numeric" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="e.g. 4521" maxlength="12"></label><label class="wmsl">WMS performance % <small>(optional, from the WMS)</small><input id="wms" type="text" inputmode="decimal" placeholder="e.g. 96.5" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></label></div>
       <button id="confirm" class="primary icon-button"><svg class="ui-icon"><use href="#i-check"></use></svg><span>Complete Order</span></button>
       <button id="cancel" class="del icon-button"><svg class="ui-icon"><use href="#i-close"></use></svg><span>Cancel order</span></button>
+    </div>
+  </details>
+  <details id="dtSec" open>
+    <summary><span class="summary-title"><span class="section-icon"><svg class="ui-icon"><use href="#i-battery"></use></svg></span><span>Downtime</span></span><span class="chip" id="downtimeTotal"></span></summary>
+    <div class="sec downtime-panel">
+      <label><span class="field-title">Reason <small>(optional)</small></span><input id="downtimeReason" type="text" maxlength="80" placeholder="e.g. Changing battery" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></label>
+      <button id="downtimeBtn" class="breakbtn icon-button"><svg class="ui-icon"><use href="#i-play"></use></svg><span id="downtimeBtnLabel">Start downtime</span></button>
+      <p class="note">Works any time, including after the shift has ended. Record battery changes or any other non-working time. Downtime is excluded from net working time and pieces per hour.</p>
+      <div class="dt-add"><b>Add earlier downtime</b><div class="times"><label>From<input id="dtFrom" type="time"></label><label>To<input id="dtTo" type="time"></label></div><button id="dtAdd" type="button" class="icon-button"><svg class="ui-icon"><use href="#i-plus"></use></svg><span>Add downtime</span></button><p id="dtErr" role="alert"></p></div>
+      <ul id="downtimes"></ul>
     </div>
   </details>
   <details id="statsSec" open>

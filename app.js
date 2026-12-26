@@ -1,6 +1,6 @@
 'use strict';
 /* ---------- Pure logic (unit-tested) ---------- */
-const DEFAULT_TARGET = 1200, APP_VERSION = '1.1.0';
+const DEFAULT_TARGET = 1200, APP_VERSION = '1.2.0';
 const statusOf = (r, f) => f === r ? 'COMPLETE' : f === 0 ? 'NO STOCK' : 'SHORT';
 function validate(r, f) {
   if (!Number.isInteger(r) || r < 1) return 'Requested must be a positive whole number.';
@@ -76,11 +76,48 @@ function downtimeSecs(d, nowSec) {
   }
   return t;
 }
+// Downtime times are clock times on the shift date (or the next day for night shifts).
+function msOf(d, t) {
+  const s = secOf(t), a = secOf(d.start), b = secOf(d.end);
+  const next = a != null && s < a && ((b != null && b < a && s <= b) || a - s > 43200);
+  return new Date(d.date + 'T00:00:00').getTime() + (s + (next ? 86400 : 0)) * 1000;
+}
+function downtimeDuring(o, d, nowMs = Date.now()) {
+  const from = o.startedAt, to = o.completedAt ?? (o.manual ? null : nowMs);
+  if (!d || !d.date || from == null || to == null) return [];
+  return (d.downtimes || []).map(x => {
+    const s = msOf(d, x.s), e = x.e ? s + span(secOf(x.s), secOf(x.e)) * 1000 : nowMs;
+    return { x, sec: Math.round((Math.min(e, to) - Math.max(s, from)) / 1000) };
+  }).filter(h => h.sec > 0);
+}
+const sumSec = list => list.reduce((t, h) => t + h.sec, 0);
+const withDowntime = (os, d) => os.map(o => { const hits = downtimeDuring(o, d); return Object.assign({}, o, { hits, downtimeSec: sumSec(hits) }); });
+const ordersDuring = (x, os, d) => os.map((o, i) => downtimeDuring(o, d).some(h => h.x === x) ? 'order #' + (i + 1) + (o.store ? ' (store ' + o.store + ')' : '') : '').filter(Boolean);
+// Only downtime inside the shift reduces working time.
+function downtimeInShift(d, nowSec) {
+  const st = secOf(d.start), len = span(st, secOf(d.end) ?? nowSec);
+  return (d.downtimes || []).reduce((t, x) => {
+    const s = secOf(x.s), e = secOf(x.e) ?? nowSec;
+    if (s == null || e == null) return t;
+    return [span(st, s), span(st, s) - 86400].reduce((sum, k) => sum + Math.max(0, Math.min(k + span(s, e), len) - Math.max(k, 0)), t);
+  }, 0);
+}
+function downtimeError(d, s, e, skip, nowMs = Date.now()) {
+  if (!s || !e) return 'Enter both a start and a finish time.';
+  const a = secOf(d.start), b = secOf(d.end);
+  const overnight = a != null && secOf(s) >= a && (b != null ? b < a : d.date < ymd(new Date(nowMs)));
+  if (s === e || (secOf(e) < secOf(s) && !overnight)) return 'Finish must be after start.';
+  const range = x => { const from = msOf(d, x.s.slice(0, 5)); return [from, x.e ? from + span(secOf(x.s.slice(0, 5)), secOf(x.e.slice(0, 5))) * 1000 : nowMs]; };
+  const [from, to] = range({ s, e });
+  if (to > nowMs) return 'Downtime cannot be in the future.';
+  const clash = (d.downtimes || []).concat(d.breaks || []).some(x => { if (x === skip) return false; const [f, t] = range(x); return from < t && f < to; });
+  return clash ? 'This overlaps another downtime or a break.' : '';
+}
 function workSecs(d, nowSec) {
   if (!d) return null;
   const st = secOf(d.start); if (st == null) return null;
   let en = secOf(d.end); if (en == null) en = nowSec; if (en == null) return null;
-  return span(st, en) - breakSecs(d, nowSec) - downtimeSecs(d, nowSec);
+  return span(st, en) - breakSecs(d, nowSec) - downtimeInShift(d, nowSec);
 }
 function elapsedOrderMs(o, nowMs = Date.now()) {
   const start = o.startedAt ?? o.ts;
@@ -88,7 +125,7 @@ function elapsedOrderMs(o, nowMs = Date.now()) {
   const end = o.completedAt ?? nowMs;
   let paused = Math.max(0, o.pausedSec || 0) * 1000;
   if (o.pauseStartedAt != null) paused += Math.max(0, end - Math.max(start, o.pauseStartedAt));
-  return Math.max(0, end - start - paused);
+  return Math.max(0, end - start - Math.max(paused, (o.downtimeSec || 0) * 1000));
 }
 function durOf(o) { return o.startedAt != null && o.completedAt != null ? Math.round(elapsedOrderMs(o, o.completedAt) / 1000) : null; }
 function fmtDur(sec) {
@@ -96,6 +133,7 @@ function fmtDur(sec) {
   return h ? h + ':' + p(m) + ':' + p(s) : p(m) + ':' + p(s);
 }
 function stats(os, d, nowSec) {
+  os = withDowntime(os, d);
   const s = { n: os.length, req: 0, picked: 0, short: 0, complete: 0, shortN: 0, noStock: 0 };
   for (const o of os) {
     s.req += o.requested; s.picked += o.found; s.short += o.requested - o.found;
@@ -340,7 +378,8 @@ function dailyReport(date, os, d, nowSec) {
     L.push('', 'Downtime:');
     dl.forEach((x, i) => {
       const sec = x.e ? span(secOf(x.s), secOf(x.e)) : nowSec != null ? span(secOf(x.s), nowSec) : null;
-      L.push(`  Downtime ${i + 1}${x.reason ? ' - ' + x.reason : ''}: ${t(x.s)} - ${x.e ? t(x.e) : 'in progress'}${sec != null ? ' (' + fmtMin(sec) + ')' : ''}`);
+      const during = ordersDuring(x, os, d);
+      L.push(`  Downtime ${i + 1}${x.reason ? ' - ' + x.reason : ''}${during.length ? ' [during ' + during.join(', ') + ']' : ''}: ${t(x.s)} - ${x.e ? t(x.e) : 'in progress'}${sec != null ? ' (' + fmtMin(sec) + ')' : ''}`);
     });
     L.push('Total downtime: ' + fmtMin(s.downtimeSec));
   } else L.push('', 'Downtime: none recorded');
@@ -348,7 +387,7 @@ function dailyReport(date, os, d, nowSec) {
   if (extra.length) L.push('', ...extra);
   return L.join('\n');
 }
-if (typeof module !== 'undefined') module.exports = { cleanStore, normStore, parseStores, isRestricted, parseBulk, parseBackupCsv, createBackupCsv, upsertMetaRecord, normalizePreferences, breakThresholdReached, isScheduledWorkday, isLive, startMs, parseWms, secOf, span, breakSecs, downtimeSecs, workSecs, durOf, elapsedOrderMs, orderPerformance, canFinishShift, fmtDur, validateMissing, norm, statusOf, validate, toInt, stats, weekStart, dailyReport, csvCell };
+if (typeof module !== 'undefined') module.exports = { downtimeDuring, downtimeError, cleanStore, normStore, parseStores, isRestricted, parseBulk, parseBackupCsv, createBackupCsv, upsertMetaRecord, normalizePreferences, breakThresholdReached, isScheduledWorkday, isLive, startMs, parseWms, secOf, span, breakSecs, downtimeSecs, workSecs, durOf, elapsedOrderMs, orderPerformance, canFinishShift, fmtDur, validateMissing, norm, statusOf, validate, toInt, stats, weekStart, dailyReport, csvCell };
 
 /* ---------- Storage (IndexedDB) ---------- */
 let db, cur = null, runDate = null, defNoFour = [];
@@ -440,7 +479,8 @@ async function load() {
   $('#breakSuggestionError').textContent = '';
   orders = ((await q('orders', 'readonly', s => s.index('date').getAll(date))) || []).map(norm);
   day = (await q('days', 'readonly', s => s.get(date))) || { date, target: defTarget, start: '', end: '', brk: 0, breaks: [], downtimes: [], noFour: defNoFour.slice() };
-  $('#date').value = date;
+  $('#date').value = date; $('#dtErr').textContent = ''; $('#dtFrom').value = $('#dtTo').value = '';
+  otherDay = cur && cur.date !== date ? await q('days', 'readonly', s => s.get(cur.date)) : null;
   day.breaks = day.breaks || []; day.downtimes = day.downtimes || []; day.noFour = day.noFour || []; renderShift();
   render(); renderCur();
 }
@@ -455,12 +495,13 @@ function render() {
     statCard('chart', s.prod.toFixed(1) + '%', 'Pick rate', 'stat-good') + statCard('clock', s.pph == null ? '-' : s.pph.toFixed(1), 'Pieces / hour', 'stat-good') +
     statCard('timer', s.avgTime == null ? '-' : fmtDur(Math.round(s.avgTime)), 'Avg time / order') + '</div>';
   $('#count').textContent = String(s.n); $('#heroChip').textContent = n0(s.picked) + ' / ' + n0(s.target); $('#repDate').textContent = fmtDate(date);
-  const performance = orderPerformance(orders);
-  $('#list').innerHTML = orders.length ? orders.map((o, i) => ({ o, i })).reverse().map(({ o, i }) => {
+  const shown = withDowntime(orders, day), performance = orderPerformance(shown);
+  $('#list').innerHTML = shown.length ? shown.map((o, i) => ({ o, i })).reverse().map(({ o, i }) => {
     const st = statusOf(o.requested, o.found);
     const du = durOf(o);
     const previous = performance.previousById.get(o.id);
     const tags = [
+      o.hits.length ? '<span class="tag dt">Downtime during order</span>' : '',
       o.manual ? '<span class="tag">Added manually</span>' : o.imported ? '<span class="tag">Imported</span>' : '',
       o.noFour ? '<span class="tag cage">No four-sided cages' + (o.cageOk ? ' &#10003;' : '') + '</span>' : '',
       !o.manual && du != null && du === performance.bestDurationSec ? '<span class="tag best-order">Best duration</span>' : '',
@@ -488,6 +529,7 @@ function render() {
       ${tags || o.wmsPerf != null ? `<div class="order-highlights">${tags ? '<div class="order-tags">' + tags + '</div>' : ''}${o.wmsPerf != null ? `<div class="wms-performance"><span>WMS performance</span><b>${o.wmsPerf}%</b></div>` : ''}</div>` : ''}
       ${times}
       ${comparison.length ? `<div class="order-comparison"><small>vs previous order</small>${comparison.map(item => `<span class="${item.tone}">${item.text}</span>`).join('')}</div>` : ''}
+      ${o.hits.length ? `<div class="order-downtime"><b>Downtime during this order: ${fmtMin(o.downtimeSec)}</b>${o.hits.map(h => `<span>${h.x.s.slice(0, 5)} to ${h.x.e ? h.x.e.slice(0, 5) : 'now'}, ${esc(h.x.reason || 'no reason given')}</span>`).join('')}</div>` : ''}
       <div class="om"><span class="metric"><span>Requested</span><b>${o.requested}</b></span><span class="metric"><span>Missing</span><b>${o.missingTotal}</b></span><span class="metric picked"><span>Picked</span><b>${o.found}</b></span></div>
       ${o.missing.length > 1 ? `<div class="order-missing">Missing entries: ${o.missing.join(' + ')}</div>` : ''}
       <div class="acts"><button data-edit="${o.id}" class="icon-button"><svg class="ui-icon" aria-hidden="true"><use href="#i-edit"></use></svg><span>Edit</span></button><button class="del icon-button" data-del="${o.id}"><svg class="ui-icon" aria-hidden="true"><use href="#i-trash"></use></svg><span>Delete</span></button></div></li>`;
@@ -515,12 +557,39 @@ const nowSec = () => secOf(nowStr());
 const liveSec = () => isLive(day) ? nowSec() : null;
 const fmtHM = sec => Math.floor(sec / 3600) + 'h ' + String(Math.floor(sec % 3600 / 60)).padStart(2, '0') + 'm';
 const openBreak = () => { const b = day.breaks[day.breaks.length - 1]; return b && !b.e ? b : null; };
-const openDowntime = () => { const d = day.downtimes[day.downtimes.length - 1]; return d && !d.e ? d : null; };
+const openDowntime = () => day.downtimes.find(x => !x.e) || null;
+let otherDay = null;
+const curHits = () => downtimeDuring({ startedAt: cur.ts }, cur.date === date ? day : otherDay);
+const curElapsed = () => elapsedOrderMs(Object.assign({}, cur, { downtimeSec: sumSec(curHits()) }));
+async function releasePause(x) {   // give back time a changed or deleted downtime had paused
+  const one = Object.assign({}, day, { downtimes: [x] });
+  for (const o of orders) {
+    const h = downtimeDuring(o, one)[0];
+    if (!h || !o.pausedSec) continue;
+    o.pausedSec = Math.max(0, o.pausedSec - h.sec);
+    const { missingTotal, ...rec } = o;
+    await q('orders', 'readwrite', s => s.put(rec));
+  }
+  if (cur && cur.date === date) {
+    if (!x.e) delete cur.pauseStartedAt;
+    else if (cur.pausedSec) cur.pausedSec = Math.max(0, cur.pausedSec - sumSec(downtimeDuring({ startedAt: cur.ts }, one)));
+    await saveCur();
+  }
+}
+async function addDowntime() {
+  const s = $('#dtFrom').value, e = $('#dtTo').value;
+  const err = date > ymd(new Date()) ? 'Downtime cannot be added to a future date.' : downtimeError(day, s, e);
+  $('#dtErr').textContent = err; if (err) return;
+  day.downtimes.push({ s: s + ':00', e: e + ':00', reason: $('#downtimeReason').value.trim() });
+  day.downtimes.sort((a, b) => msOf(day, a.s) - msOf(day, b.s));
+  $('#dtFrom').value = $('#dtTo').value = $('#downtimeReason').value = '';
+  await persistDay(); toast('Downtime added');
+}
 function renderHeaderStatus() {
   const el = $('#headerStatus');
   if (!el) return;
   if (cur) {
-    const elapsed = Math.floor(elapsedOrderMs(cur) / 1000);
+    const elapsed = Math.floor(curElapsed() / 1000);
     el.textContent = 'ORDER ' + fmtDur(elapsed);
   } else if (day) {
     const downtime = openDowntime(), breakTime = openBreak();
@@ -560,7 +629,8 @@ function renderShift() {
   $('#breaks').innerHTML = html || '<li class="empty">No breaks recorded.</li>';
   html = day.downtimes.map((x, i) => {
     const open = !x.e;
-    return `<li><span class="bn">Downtime ${i + 1}${x.reason ? ': ' + esc(x.reason) : ''}</span><b class="bd"${open ? ' id="dLive"' : ''}>${open ? '' : fmtMin(span(secOf(x.s), secOf(x.e)))}</b><button class="del" data-ddel="${i}" aria-label="Delete downtime ${i + 1}">Delete</button>
+    const during = ordersDuring(x, orders, day).concat(cur && cur.date === date && curHits().some(h => h.x === x) ? ['the open order'] : []);
+    return `<li><span class="bn">Downtime ${i + 1}${x.reason ? ': ' + esc(x.reason) : ''}${during.length ? `<small class="during">During ${esc(during.join(', '))}</small>` : ''}</span><b class="bd"${open ? ' id="dLive"' : ''}>${open ? '' : fmtMin(span(secOf(x.s), secOf(x.e)))}</b><button class="del" data-ddel="${i}" aria-label="Delete downtime ${i + 1}">Delete</button>
       <div class="tin"><input type="time" data-ds="${i}" value="${x.s.slice(0, 5)}" aria-label="Downtime ${i + 1} start">${open ? '<span class="note">in progress</span>' : `<input type="time" data-de="${i}" value="${x.e.slice(0, 5)}" aria-label="Downtime ${i + 1} end">`}<label class="dr">Reason<input type="text" data-dr="${i}" maxlength="80" value="${esc(x.reason || '')}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="Downtime ${i + 1} reason"></label></div></li>`;
   }).join('');
   $('#downtimes').innerHTML = html || '<li class="empty">No downtime recorded.</li>';
@@ -654,7 +724,7 @@ function renderReportView(s) {
   const dl = day.downtimes || [];
   const down = dl.map((x, i) => {
     const sec = x.e ? span(secOf(x.s), secOf(x.e)) : live != null ? span(secOf(x.s), live) : null;
-    return row(`Downtime ${i + 1}${x.reason ? ' - ' + esc(x.reason) : ''} <small>${t(x.s)} - ${x.e ? t(x.e) : 'in progress'}</small>`, sec != null ? fmtMin(sec) : '-');
+    return row(`Downtime ${i + 1}${x.reason ? ' - ' + esc(x.reason) : ''} <small>${t(x.s)} - ${x.e ? t(x.e) : 'in progress'}${ordersDuring(x, orders, day).map(n => ', during ' + esc(n)).join('')}</small>`, sec != null ? fmtMin(sec) : '-');
   }).join('');
   const w = orders.filter(o => o.wmsPerf != null).map(o => o.wmsPerf), rs = orders.filter(o => o.noFour);
   $('#reportView').innerHTML = `<div class="rhead"><b>${fmtDate(date, true)}</b><span>${s.n} order${s.n === 1 ? '' : 's'}</span></div>
@@ -726,13 +796,15 @@ function renderCur() {
   const notes = [];
   if (cur.date !== date) notes.push('This order belongs to ' + fmtDate(cur.date, true) + '.');
   if (openDowntime()) notes.push('Order timer paused while downtime is recorded.');
+  const hits = curHits();
+  if (hits.length) notes.push('Downtime during this order: ' + fmtMin(sumSec(hits)) + '.');
   $('#pNote').textContent = notes.join(' ');
   tick();
 }
 function tick() {
   renderHeaderStatus();
   if (cur) {
-    $('#pTimer').textContent = fmtDur(Math.floor(elapsedOrderMs(cur) / 1000));
+    $('#pTimer').textContent = fmtDur(Math.floor(curElapsed() / 1000));
     $('#openChip').textContent = $('#pTimer').textContent;
     $('#confirm').disabled = !!openDowntime();
   }
@@ -994,12 +1066,18 @@ async function init() {
     if (t.dataset.bdel != null && confirm('Delete this break?')) { day.breaks.splice(+t.dataset.bdel, 1); await persistDay(); }
     if (t.dataset.bleg && confirm('Delete the earlier manual break?')) { day.brk = 0; await persistDay(); }
   });
+  $('#dtAdd').onclick = addDowntime;
   $('#downtimes').addEventListener('change', async e => {
     const t = e.target, k = t.dataset.ds != null ? 's' : t.dataset.de != null ? 'e' : null;
     if (k) {
       const d = day.downtimes[+(t.dataset.ds ?? t.dataset.de)];
       if (!t.value) { renderShift(); return; }
-      if (t.value !== d[k].slice(0, 5)) d[k] = t.value + ':00';
+      if (t.value === d[k].slice(0, 5)) return;
+      const next = Object.assign({}, d, { [k]: t.value + ':00' });
+      const err = d.e ? downtimeError(day, next.s.slice(0, 5), next.e.slice(0, 5), d) : '';
+      if (err) { toast(err); renderShift(); return; }
+      if (d.e) await releasePause(d);
+      d[k] = next[k];
       await persistDay();
     } else if (t.dataset.dr != null) {
       day.downtimes[+t.dataset.dr].reason = t.value.trim();
@@ -1009,7 +1087,7 @@ async function init() {
   $('#downtimes').addEventListener('click', async e => {
     const t = e.target;
     if (t.dataset.ddel != null && confirm('Delete this downtime record?')) {
-      day.downtimes.splice(+t.dataset.ddel, 1); await persistDay();
+      await releasePause(day.downtimes[+t.dataset.ddel]); day.downtimes.splice(+t.dataset.ddel, 1); await persistDay();
     }
   });
   document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
@@ -1051,6 +1129,7 @@ async function init() {
     const rec = { id: editing.id, date: editing.date, requested: r, missing: m > 0 ? [m] : [], ts: editing.ts, startedAt: editing.startedAt, completedAt: editing.completedAt };
     if (w.v != null) rec.wmsPerf = w.v;
     if (editing.manual) rec.manual = true;
+    if (editing.pausedSec) rec.pausedSec = editing.pausedSec;
     if (editing.imported) rec.imported = true;
     const stv = cleanStore($('#eStore').value);
     if (stv) {
