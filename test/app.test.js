@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { breakThresholdReached, canFinishShift, createBackupCsv, dailyReport, downtimeSecs, elapsedOrderMs, isScheduledWorkday, normalizePreferences, orderPerformance, parseBackupCsv, parseBulk, secOf, stats, upsertMetaRecord, workSecs } = require('../app.js');
+const { breakThresholdReached, canFinishShift, createBackupCsv, dailyReport, downtimeSecs, elapsedOrderMs, isScheduledWorkday, normalizePreferences, orderPerformance, targetRemainingById, validateOrderTimeRange, isoWeekNumber, parseBackupCsv, parseBulk, secOf, stats, upsertMetaRecord, workSecs } = require('../app.js');
 
 test('downtime duration includes completed and currently open intervals', () => {
   const day = {
@@ -62,6 +62,25 @@ test('a shift can finish before six hours when no order or pause is active', () 
   assert.equal(canFinishShift(shift, true, false, false), false);
   assert.equal(canFinishShift(shift, false, true, false), false);
   assert.equal(canFinishShift(shift, false, false, true), false);
+});
+
+test('order timestamp ranges reject invalid and reversed finish times', () => {
+  assert.equal(validateOrderTimeRange('2026-12-26', '08:00', '09:30'), '');
+  assert.equal(validateOrderTimeRange('2026-12-26', '08:00', '07:30'), 'Finish time must be after start time.');
+  assert.equal(validateOrderTimeRange('2026-12-26', '08:00', ''), '');
+});
+
+test('each order reports cumulative pieces remaining for the daily target', () => {
+  const orders = [
+    { id: 3, completedAt: 3000, found: 300 },
+    { id: 1, completedAt: 1000, found: 100 },
+    { id: 2, completedAt: 2000, found: 200 }
+  ];
+  const remaining = targetRemainingById(orders, 1200);
+
+  assert.equal(remaining.get(1), 1100);
+  assert.equal(remaining.get(2), 900);
+  assert.equal(remaining.get(3), 600);
 });
 
 test('order performance reports separate bests and previous completed order', () => {
@@ -138,6 +157,12 @@ test('scheduled weekdays allow configured days and default weekends off', () => 
   assert.equal(isScheduledWorkday('2026-12-21', weekdays), true);
   assert.equal(isScheduledWorkday('2026-12-20', [0, 1, 2, 3, 4, 5, 6]), true);
   assert.equal(isScheduledWorkday('2026-02-31', weekdays), false);
+});
+
+test('history weeks use ISO week numbers', () => {
+  assert.equal(isoWeekNumber('2026-01-01'), 1);
+  assert.equal(isoWeekNumber('2026-12-26'), 52);
+  assert.equal(isoWeekNumber('2021-01-01'), 53);
 });
 
 test('full backup CSV round-trips orders, workdays, settings, and open order data', () => {

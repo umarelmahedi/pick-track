@@ -1,6 +1,6 @@
 'use strict';
 /* ---------- Pure logic (unit-tested) ---------- */
-const DEFAULT_TARGET = 1200, APP_VERSION = '1.2.0';
+const DEFAULT_TARGET = 1200, APP_VERSION = '1.2.1';
 const statusOf = (r, f) => f === r ? 'COMPLETE' : f === 0 ? 'NO STOCK' : 'SHORT';
 function validate(r, f) {
   if (!Number.isInteger(r) || r < 1) return 'Requested must be a positive whole number.';
@@ -46,6 +46,30 @@ const isRestricted = (store, list) => !!store && (list || []).includes(normStore
 const secOf = t => { if (!t) return null; const [h, m, s] = t.split(':').map(Number); return h * 3600 + m * 60 + (s || 0); };
 const span = (s, e) => (((e - s) % 86400) + 86400) % 86400;
 const LIVE_MAX_MS = 14 * 3600 * 1000;
+function validateOrderTimeRange(date, start, finish) {
+  if (!start) return '';
+  const startedAt = new Date(date + 'T' + (start.length === 5 ? start + ':00' : start)).getTime();
+  if (!Number.isFinite(startedAt)) return 'Enter a valid start time.';
+  if (!finish) return '';
+  const completedAt = new Date(date + 'T' + (finish.length === 5 ? finish + ':00' : finish)).getTime();
+  if (!Number.isFinite(completedAt)) return 'Enter a valid finish time.';
+  if (completedAt <= startedAt) return 'Finish time must be after start time.';
+  return '';
+}
+function targetRemainingById(os, target) {
+  const chronological = (os || []).slice().sort((a, b) => {
+    const aTime = a.completedAt ?? a.startedAt ?? a.ts ?? 0;
+    const bTime = b.completedAt ?? b.startedAt ?? b.ts ?? 0;
+    return aTime - bTime || (a.id || 0) - (b.id || 0);
+  });
+  const remaining = new Map();
+  let picked = 0;
+  for (const order of chronological) {
+    picked += order.found != null ? order.found : 0;
+    remaining.set(order.id, Math.max(0, target - picked));
+  }
+  return remaining;
+}
 function startMs(d) {
   if (!d || !d.start) return null;
   const ms = new Date(d.date + 'T' + (d.start.length === 5 ? d.start + ':00' : d.start)).getTime();
@@ -170,6 +194,12 @@ function orderPerformance(os) {
 function weekStart(date) {
   const d = new Date(date + 'T00:00:00'); const k = (d.getDay() + 6) % 7; d.setDate(d.getDate() - k);
   return ymd(d);
+}
+function isoWeekNumber(date) {
+  const d = new Date(date + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  return Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
 }
 const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const fmtDate = (s, long) => new Date(s + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: long ? 'numeric' : undefined });
@@ -387,7 +417,7 @@ function dailyReport(date, os, d, nowSec) {
   if (extra.length) L.push('', ...extra);
   return L.join('\n');
 }
-if (typeof module !== 'undefined') module.exports = { downtimeDuring, downtimeError, cleanStore, normStore, parseStores, isRestricted, parseBulk, parseBackupCsv, createBackupCsv, upsertMetaRecord, normalizePreferences, breakThresholdReached, isScheduledWorkday, isLive, startMs, parseWms, secOf, span, breakSecs, downtimeSecs, workSecs, durOf, elapsedOrderMs, orderPerformance, canFinishShift, fmtDur, validateMissing, norm, statusOf, validate, toInt, stats, weekStart, dailyReport, csvCell };
+if (typeof module !== 'undefined') module.exports = { downtimeDuring, downtimeError, cleanStore, normStore, parseStores, isRestricted, parseBulk, parseBackupCsv, createBackupCsv, upsertMetaRecord, normalizePreferences, breakThresholdReached, isScheduledWorkday, isLive, startMs, parseWms, secOf, span, breakSecs, downtimeSecs, workSecs, durOf, elapsedOrderMs, orderPerformance, targetRemainingById, validateOrderTimeRange, canFinishShift, fmtDur, validateMissing, norm, statusOf, validate, toInt, stats, weekStart, isoWeekNumber, dailyReport, csvCell };
 
 /* ---------- Storage (IndexedDB) ---------- */
 let db, cur = null, runDate = null, defNoFour = [];
@@ -496,6 +526,7 @@ function render() {
     statCard('timer', s.avgTime == null ? '-' : fmtDur(Math.round(s.avgTime)), 'Avg time / order') + '</div>';
   $('#count').textContent = String(s.n); $('#heroChip').textContent = n0(s.picked) + ' / ' + n0(s.target); $('#repDate').textContent = fmtDate(date);
   const shown = withDowntime(orders, day), performance = orderPerformance(shown);
+  const targetRemaining = targetRemainingById(shown, s.target);
   $('#list').innerHTML = shown.length ? shown.map((o, i) => ({ o, i })).reverse().map(({ o, i }) => {
     const st = statusOf(o.requested, o.found);
     const du = durOf(o);
@@ -531,6 +562,7 @@ function render() {
       ${comparison.length ? `<div class="order-comparison"><small>vs previous order</small>${comparison.map(item => `<span class="${item.tone}">${item.text}</span>`).join('')}</div>` : ''}
       ${o.hits.length ? `<div class="order-downtime"><b>Downtime during this order: ${fmtMin(o.downtimeSec)}</b>${o.hits.map(h => `<span>${h.x.s.slice(0, 5)} to ${h.x.e ? h.x.e.slice(0, 5) : 'now'}, ${esc(h.x.reason || 'no reason given')}</span>`).join('')}</div>` : ''}
       <div class="om"><span class="metric"><span>Requested</span><b>${o.requested}</b></span><span class="metric"><span>Missing</span><b>${o.missingTotal}</b></span><span class="metric picked"><span>Picked</span><b>${o.found}</b></span></div>
+      <div class="target-left"><span>Left for target</span><b>${n0(targetRemaining.get(o.id) ?? s.remaining)}</b></div>
       ${o.missing.length > 1 ? `<div class="order-missing">Missing entries: ${o.missing.join(' + ')}</div>` : ''}
       <div class="acts"><button data-edit="${o.id}" class="icon-button"><svg class="ui-icon" aria-hidden="true"><use href="#i-edit"></use></svg><span>Edit</span></button><button class="del icon-button" data-del="${o.id}"><svg class="ui-icon" aria-hidden="true"><use href="#i-trash"></use></svg><span>Delete</span></button></div></li>`;
   }).join('') : '<li class="empty">No orders yet for this day. Enter the first one above.</li>';
@@ -874,6 +906,10 @@ async function bulkAdd() {
   const r = toInt($('#bulkReq').value), m = toInt($('#bulkMiss').value), w = parseWms($('#bulkWms').value);
   const validation = validateMissing(r, m) || w.err;
   if (validation) { err(validation); return; }
+  const started = $('#bulkStart').value, finished = $('#bulkFinish').value;
+  const timeError = validateOrderTimeRange(date, started, finished);
+  if (timeError) { err(timeError); return; }
+  if (!started && finished) { err('Enter a start time before adding a finish time.'); return; }
   if (!confirm('Add this missed order to ' + fmtDate(date, true) + '?')) return;
   const o = { date, requested: r, missing: m > 0 ? [m] : [], ts: Date.now(), manual: true };
   const store = cleanStore($('#bulkStore').value);
@@ -883,7 +919,6 @@ async function bulkAdd() {
     o.noFour = true;
     o.cageOk = $('#bulkCageOk').checked;
   }
-  const started = $('#bulkStart').value, finished = $('#bulkFinish').value;
   if (started) {
     const startedAt = new Date(date + 'T' + (started.length === 5 ? started + ':00' : started)).getTime();
     if (!Number.isFinite(startedAt)) { err('Enter a valid start time.'); return; }
@@ -904,21 +939,31 @@ async function bulkAdd() {
   err(''); render(); $('#bulkDlg').close(); toast('Missed order added');
 }
 const readFile = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(r.error); r.readAsText(f); });
+let historyDayLimit = 20, historyWeekLimit = 12;
+let historyRows = [], historyWeeks = [];
 async function showHistory() {
   const all = (await q('orders', 'readonly', s => s.getAll())).map(norm), ds = await q('days', 'readonly', s => s.getAll());
   const by = {}; all.forEach(o => (by[o.date] = by[o.date] || []).push(o));
   const meta = Object.fromEntries(ds.map(d => [d.date, d]));
   const workdayDates = new Set([...Object.keys(by), ...ds.map(d => d.date)]);
-  const rows = [...workdayDates].sort().reverse().map(d => ({ d, s: stats(by[d] || [], meta[d]) }));
-  const top = Math.max(0, ...rows.map(r => r.s.picked));
-  $('#days').innerHTML = rows.length ? rows.map(({ d, s }) => `<button class="row${s.picked === top && top ? ' best' : ''}" data-open="${d}">
+  historyRows = [...workdayDates].sort().reverse().map(d => ({ d, s: stats(by[d] || [], meta[d]) }));
+  const top = Math.max(0, ...historyRows.map(r => r.s.picked));
+  const visibleDays = historyRows.slice(0, historyDayLimit);
+  $('#historyDayCount').textContent = `${historyRows.length} ${historyRows.length === 1 ? 'day' : 'days'}`;
+  $('#days').innerHTML = visibleDays.length ? visibleDays.map(({ d, s }) => `<button class="row${s.picked === top && top ? ' best' : ''}" data-open="${d}">
     <b>${fmtDate(d)}${s.picked === top && top ? ' (most productive)' : ''}</b><b>${n0(s.picked)} picked</b>
-    <span class="m">${s.n} orders, shortage ${n0(s.short)}, target ${s.targetPct.toFixed(0)}%${s.pph ? ', ' + s.pph.toFixed(0) + '/h' : ''}</span><i style="width:${top ? s.picked / top * 100 : 0}%"></i></button>`).join('')
+    <span class="m">${s.n} orders, shortage ${n0(s.short)}, target ${s.targetPct.toFixed(0)}%${s.pph ? ', ' + s.pph.toFixed(0) + '/h' : ''}</span><i style="width:${top ? s.picked / top * 100 : 0}%"></i></button>`).join('') +
+    (historyRows.length > historyDayLimit ? `<button id="loadMoreDays" class="history-load-more" type="button">Show more workdays (${historyRows.length - historyDayLimit} remaining)</button>` : '')
     : '<p class="empty">No saved workdays yet.</p>';
   const wk = {};
-  rows.forEach(({ d, s }) => { const w = wk[weekStart(d)] = wk[weekStart(d)] || { days: 0, n: 0, picked: 0, short: 0 }; w.days++; w.n += s.n; w.picked += s.picked; w.short += s.short; });
-  $('#weeks').innerHTML = Object.keys(wk).sort().reverse().map(k => { const w = wk[k];
-    return `<div class="row"><b>Week of ${fmtDate(k)}</b><b>${n0(w.picked)} picked</b><span class="m">${w.days} days, ${w.n} orders, shortage ${n0(w.short)}, average ${n0(w.picked / w.days)} per day</span></div>`; }).join('') || '<p class="empty">No weeks yet.</p>';
+  historyRows.forEach(({ d, s }) => { const w = wk[weekStart(d)] = wk[weekStart(d)] || { days: 0, n: 0, picked: 0, short: 0 }; w.days++; w.n += s.n; w.picked += s.picked; w.short += s.short; });
+  historyWeeks = Object.keys(wk).sort().reverse();
+  $('#historyWeekCount').textContent = `${historyWeeks.length} ${historyWeeks.length === 1 ? 'week' : 'weeks'}`;
+  $('#weeks').innerHTML = historyWeeks.length ? historyWeeks.slice(0, historyWeekLimit).map(k => {
+    const w = wk[k];
+    return `<div class="row"><b>Week ${isoWeekNumber(k)} <small>${fmtDate(k)}</small></b><b>${n0(w.picked)} picked</b><span class="m">${w.days} days, ${w.n} orders, shortage ${n0(w.short)}, average ${n0(w.picked / w.days)} per day</span></div>`;
+  }).join('') + (historyWeeks.length > historyWeekLimit ? `<button id="loadMoreWeeks" class="history-load-more" type="button">Show more weeks (${historyWeeks.length - historyWeekLimit} remaining)</button>` : '')
+    : '<p class="empty">No weeks yet.</p>';
 }
 function download(name, text) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + text], { type: 'text/csv' }));
@@ -1017,7 +1062,10 @@ async function init() {
   $('#qty').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addQty(toInt($('#qty').value)); } });
   $('#qAdd').onclick = () => addQty(toInt($('#qty').value));
   $('#entries').addEventListener('change', e => { if (e.target.dataset.i != null) editEntry(+e.target.dataset.i, toInt(e.target.value)); });
-  $('#entries').addEventListener('click', e => { if (e.target.dataset.d != null) delEntry(+e.target.dataset.d); });
+  $('#entries').addEventListener('click', e => {
+    const button = e.target.closest('[data-d]');
+    if (button) delEntry(+button.dataset.d);
+  });
   $('#wms').addEventListener('input', async () => { if (cur) { cur.wms = $('#wms').value; await saveCur(); } });
   $('#confirm').onclick = completeOrder; $('#cancel').onclick = cancelOrder;
   $('#date').addEventListener('change', e => { if (e.target.value) { date = e.target.value; load(); } });
@@ -1041,7 +1089,7 @@ async function init() {
   ['target', 'start', 'end'].forEach(id => $('#' + id).addEventListener('change', saveFields));
   $('#bannerStart').onclick = startShift;
   $('#store').addEventListener('input', updateStoreWarn);
-  $('#pStore').addEventListener('input', async () => { if (!cur) return; cur.store = $('#pStore').value; await saveCur(); updateCurWarn(); });
+  $('#pStore').addEventListener('input', async () => { if (!cur) return; cur.store = cleanStore($('#pStore').value); await saveCur(); updateCurWarn(); });
   $('#cageOk').addEventListener('change', async () => { if (cur) { cur.cageOk = $('#cageOk').checked; await saveCur(); } });
   $('#noFour').addEventListener('change', async () => { day.noFour = parseStores($('#noFour').value); defNoFour = day.noFour.slice(); await q('meta', 'readwrite', s => s.put({ k: 'noFour', v: defNoFour })); await persistDay(); });
   $('#reopenBtn').onclick = reopenShift; $('#bannerReopen').onclick = reopenShift; $('#bulkAdd').onclick = bulkAdd;
@@ -1062,9 +1110,10 @@ async function init() {
     await persistDay();
   });
   $('#breaks').addEventListener('click', async e => {
-    const t = e.target;
-    if (t.dataset.bdel != null && confirm('Delete this break?')) { day.breaks.splice(+t.dataset.bdel, 1); await persistDay(); }
-    if (t.dataset.bleg && confirm('Delete the earlier manual break?')) { day.brk = 0; await persistDay(); }
+    const control = e.target.closest('[data-bdel], [data-bleg]');
+    if (!control) return;
+    if (control.dataset.bdel != null && confirm('Delete this break?')) { day.breaks.splice(+control.dataset.bdel, 1); await persistDay(); }
+    if (control.dataset.bleg && confirm('Delete the earlier manual break?')) { day.brk = 0; await persistDay(); }
   });
   $('#dtAdd').onclick = addDowntime;
   $('#downtimes').addEventListener('change', async e => {
@@ -1085,9 +1134,9 @@ async function init() {
     }
   });
   $('#downtimes').addEventListener('click', async e => {
-    const t = e.target;
-    if (t.dataset.ddel != null && confirm('Delete this downtime record?')) {
-      await releasePause(day.downtimes[+t.dataset.ddel]); day.downtimes.splice(+t.dataset.ddel, 1); await persistDay();
+    const control = e.target.closest('[data-ddel]');
+    if (control && confirm('Delete this downtime record?')) {
+      await releasePause(day.downtimes[+control.dataset.ddel]); day.downtimes.splice(+control.dataset.ddel, 1); await persistDay();
     }
   });
   document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
@@ -1099,10 +1148,20 @@ async function init() {
     window.scrollTo(0, 0);
     if (b.dataset.tab === 'history') showHistory();
   });
+  $('#days').addEventListener('click', e => {
+    const more = e.target.closest('#loadMoreDays');
+    if (more) { historyDayLimit += 20; showHistory(); }
+  });
+  $('#weeks').addEventListener('click', e => {
+    const more = e.target.closest('#loadMoreWeeks');
+    if (more) { historyWeekLimit += 12; showHistory(); }
+  });
   $('#list').addEventListener('click', async e => {
-    const id = +(e.target.dataset.del || e.target.dataset.edit); if (!id) return;
+    const control = e.target.closest('[data-del], [data-edit]');
+    if (!control) return;
+    const id = +(control.dataset.del || control.dataset.edit); if (!id) return;
     const o = orders.find(x => x.id === id);
-    if (e.target.dataset.del) {
+    if (control.dataset.del) {
       if (!confirm(`Delete order (requested ${o.requested}, missing ${o.missingTotal})? This cannot be undone.`)) return;
       await q('orders', 'readwrite', s => s.delete(id)); orders = orders.filter(x => x.id !== id); render(); toast('Order deleted');
     } else {
@@ -1142,6 +1201,8 @@ async function init() {
     if (editing.startedAt && $('#eStart').value) {
       const toTimestamp = value => value ? new Date(editing.date + 'T' + (value.length === 5 ? value + ':00' : value)).getTime() : null;
       const startedAt = toTimestamp($('#eStart').value), completedAt = $('#eFinish').value ? toTimestamp($('#eFinish').value) : null;
+      const timeError = validateOrderTimeRange(editing.date, $('#eStart').value, $('#eFinish').value);
+      if (timeError) { $('#eErr').textContent = timeError; return; }
       if (!Number.isFinite(startedAt) || (completedAt != null && !Number.isFinite(completedAt))) { $('#eErr').textContent = 'Enter valid start and finish times.'; return; }
       rec.startedAt = startedAt;
       if (completedAt != null) rec.completedAt = completedAt;
