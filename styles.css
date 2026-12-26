@@ -160,6 +160,7 @@ li.o.SHORT{border-top-color:#d97706}li.o.NOSTOCK{border-top-color:var(--bad)}
 .order-tags{display:flex;flex-wrap:wrap;gap:6px}
 .tag{font-size:11px;font-weight:700;color:var(--mute);background:var(--soft);padding:4px 9px;border-radius:999px}
 .tag.cage{background:var(--bad-bg);color:var(--bad)}
+.tag.best-order{background:var(--ok-bg);color:var(--ok);font-weight:800}
 .wms-performance{display:flex;align-items:baseline;gap:8px;margin-left:auto;padding:7px 11px;border-radius:12px;background:var(--navy);color:#fff}
 .wms-performance span{font-size:10px;font-weight:750;letter-spacing:.04em;text-transform:uppercase;color:#d8e3c2}
 .wms-performance b{font-size:18px;line-height:1;font-weight:850;color:var(--amber);font-variant-numeric:tabular-nums}
@@ -168,6 +169,7 @@ li.o.SHORT{border-top-color:#d97706}li.o.NOSTOCK{border-top-color:var(--bad)}
 .time-point:last-child{border-right:0}
 .time-point small{font-size:10px;line-height:1.2;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);font-weight:800}
 .time-point b{font-size:15px;line-height:1.35;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.order-comparison{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px 10px;border-radius:7px;background:var(--soft)}.order-comparison small{width:100%;font-size:9px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);font-weight:800}.order-comparison span{padding:4px 7px;border-radius:5px;background:var(--card);font-size:11px;font-weight:800;font-variant-numeric:tabular-nums}.order-comparison .better{background:var(--ok-bg);color:var(--ok)}.order-comparison .worse{background:var(--warn-bg);color:var(--warn)}.order-comparison .same{color:var(--mute)}
 .om{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--card)}
 .metric{display:grid;gap:3px;min-width:0;padding:10px 9px;border-right:1px solid var(--line);background:var(--card)}
 .metric:last-child{border-right:0}

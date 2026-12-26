@@ -1,6 +1,6 @@
 'use strict';
 /* ---------- Pure logic (unit-tested) ---------- */
-const DEFAULT_TARGET = 1200, APP_VERSION = '1.0.0';
+const DEFAULT_TARGET = 1200, APP_VERSION = '1.1.0';
 const statusOf = (r, f) => f === r ? 'COMPLETE' : f === 0 ? 'NO STOCK' : 'SHORT';
 function validate(r, f) {
   if (!Number.isInteger(r) || r < 1) return 'Requested must be a positive whole number.';
@@ -27,7 +27,6 @@ function parseWms(raw) {
   return { v: Math.round(Number(t) * 100) / 100, err: '' };
 }
 const toInt = s => /^\d+$/.test(String(s).trim()) ? parseInt(s, 10) : NaN;
-const MIN_SHIFT_SEC = 6 * 3600;
 function parseBulk(text) {
   const orders = [], errors = [];
   String(text || '').split(/\r?\n/).forEach((raw, i) => {
@@ -83,7 +82,15 @@ function workSecs(d, nowSec) {
   let en = secOf(d.end); if (en == null) en = nowSec; if (en == null) return null;
   return span(st, en) - breakSecs(d, nowSec) - downtimeSecs(d, nowSec);
 }
-function durOf(o) { return o.startedAt && o.completedAt ? Math.max(0, Math.round((o.completedAt - o.startedAt) / 1000)) : null; }
+function elapsedOrderMs(o, nowMs = Date.now()) {
+  const start = o.startedAt ?? o.ts;
+  if (!Number.isFinite(start)) return 0;
+  const end = o.completedAt ?? nowMs;
+  let paused = Math.max(0, o.pausedSec || 0) * 1000;
+  if (o.pauseStartedAt != null) paused += Math.max(0, end - Math.max(start, o.pauseStartedAt));
+  return Math.max(0, end - start - paused);
+}
+function durOf(o) { return o.startedAt != null && o.completedAt != null ? Math.round(elapsedOrderMs(o, o.completedAt) / 1000) : null; }
 function fmtDur(sec) {
   const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60, p = x => String(x).padStart(2, '0');
   return h ? h + ':' + p(m) + ':' + p(s) : p(m) + ':' + p(s);
@@ -106,6 +113,21 @@ function stats(os, d, nowSec) {
   s.breakSec = breakSecs(d, nowSec); s.downtimeSec = downtimeSecs(d, nowSec);
   s.hours = hrs; s.pph = hrs ? s.picked / hrs : null;
   return s;
+}
+function orderPerformance(os) {
+  const completed = os.filter(order => order.completedAt != null)
+    .slice().sort((a, b) => a.completedAt - b.completedAt || (a.id || 0) - (b.id || 0));
+  const previousById = new Map();
+  completed.forEach((order, index) => {
+    if (order.id != null && index > 0) previousById.set(order.id, completed[index - 1]);
+  });
+  const durations = completed.filter(order => !order.manual).map(durOf).filter(value => value != null);
+  const wms = completed.map(order => order.wmsPerf).filter(Number.isFinite);
+  return {
+    previousById,
+    bestDurationSec: durations.length ? Math.min(...durations) : null,
+    bestWms: wms.length ? Math.max(...wms) : null
+  };
 }
 function weekStart(date) {
   const d = new Date(date + 'T00:00:00'); const k = (d.getDay() + 6) % 7; d.setDate(d.getDate() - k);
@@ -159,6 +181,9 @@ function createBackupCsv(data, exportedAt = new Date().toISOString()) {
   ];
   return rows.map(row => row.map(csvCell).join(',')).join('\r\n');
 }
+function upsertMetaRecord(records, record) {
+  return records.filter(item => item.k !== record.k).concat(record);
+}
 function parseBackupCsv(text) {
   const validDate = value => {
     if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -187,6 +212,8 @@ function parseBackupCsv(text) {
     Array.isArray(value.parts) && value.parts.every(part => Number.isSafeInteger(part) && part > 0) &&
     value.parts.reduce((sum, part) => sum + part, 0) <= value.requested &&
     (value.ts == null || Number.isFinite(value.ts)) &&
+    (value.pausedSec == null || (Number.isSafeInteger(value.pausedSec) && value.pausedSec >= 0)) &&
+    (value.pauseStartedAt == null || Number.isFinite(value.pauseStartedAt)) &&
     (value.store == null || (typeof value.store === 'string' && cleanStore(value.store) === value.store)) &&
     (value.wms == null || typeof value.wms === 'string') &&
     (value.cageOk == null || typeof value.cageOk === 'boolean') &&
@@ -235,13 +262,15 @@ function parseBackupCsv(text) {
     }
     if (!Object.prototype.hasOwnProperty.call(keys, type)) throw new Error('CSV row ' + (index + 2) + ' has an unknown record type.');
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('CSV row ' + (index + 2) + ' must contain a JSON object.');
-    if (keys[type].has(key)) throw new Error('The backup contains duplicate ' + type + ' keys.');
+    const repeatedExportDate = type === 'meta' && key === 'lastBackupExport' && keys.meta.has(key);
+    if (keys[type].has(key) && !repeatedExportDate) throw new Error('The backup contains duplicate ' + type + ' keys.');
     if (type === 'order' && (
       !Number.isSafeInteger(value.id) || value.id < 1 || key !== String(value.id) || !validDate(value.date) ||
       !Number.isSafeInteger(value.requested) || value.requested < 1 ||
       (value.missing != null && (!Array.isArray(value.missing) || value.missing.some(part => !Number.isSafeInteger(part) || part < 1) || value.missing.reduce((sum, part) => sum + part, 0) > value.requested)) ||
       (value.found != null && (!Number.isSafeInteger(value.found) || value.found < 0 || value.found > value.requested)) ||
-      ['ts', 'startedAt', 'completedAt'].some(field => value[field] != null && !Number.isFinite(value[field])) ||
+      ['ts', 'startedAt', 'completedAt', 'pauseStartedAt'].some(field => value[field] != null && !Number.isFinite(value[field])) ||
+      (value.pausedSec != null && (!Number.isSafeInteger(value.pausedSec) || value.pausedSec < 0)) ||
       (value.store != null && (typeof value.store !== 'string' || cleanStore(value.store) !== value.store)) ||
       (value.wmsPerf != null && (!Number.isFinite(value.wmsPerf) || value.wmsPerf < 0 || value.wmsPerf > 999.99)) ||
       ['manual', 'imported', 'noFour', 'cageOk'].some(field => value[field] != null && typeof value[field] !== 'boolean')
@@ -270,7 +299,12 @@ function parseBackupCsv(text) {
       throw new Error('CSV row ' + (index + 2) + ' contains an invalid settings record.');
     }
     keys[type].add(key);
-    result[type === 'order' ? 'orders' : type === 'day' ? 'days' : 'meta'].push(value);
+    if (repeatedExportDate) {
+      const previous = result.meta.findIndex(record => record.k === key);
+      result.meta[previous] = value;
+    } else {
+      result[type === 'order' ? 'orders' : type === 'day' ? 'days' : 'meta'].push(value);
+    }
   }
   if (version !== BACKUP_VERSION) throw new Error('The backup is missing its version record.');
   if (!backupKeys.has('exportedAt')) throw new Error('The backup is missing its export date record.');
@@ -314,7 +348,7 @@ function dailyReport(date, os, d, nowSec) {
   if (extra.length) L.push('', ...extra);
   return L.join('\n');
 }
-if (typeof module !== 'undefined') module.exports = { cleanStore, normStore, parseStores, isRestricted, parseBulk, parseBackupCsv, createBackupCsv, normalizePreferences, breakThresholdReached, isScheduledWorkday, MIN_SHIFT_SEC, isLive, startMs, parseWms, secOf, span, breakSecs, downtimeSecs, workSecs, durOf, fmtDur, validateMissing, norm, statusOf, validate, toInt, stats, weekStart, dailyReport, csvCell };
+if (typeof module !== 'undefined') module.exports = { cleanStore, normStore, parseStores, isRestricted, parseBulk, parseBackupCsv, createBackupCsv, upsertMetaRecord, normalizePreferences, breakThresholdReached, isScheduledWorkday, isLive, startMs, parseWms, secOf, span, breakSecs, downtimeSecs, workSecs, durOf, elapsedOrderMs, orderPerformance, canFinishShift, fmtDur, validateMissing, norm, statusOf, validate, toInt, stats, weekStart, dailyReport, csvCell };
 
 /* ---------- Storage (IndexedDB) ---------- */
 let db, cur = null, runDate = null, defNoFour = [];
@@ -421,13 +455,29 @@ function render() {
     statCard('chart', s.prod.toFixed(1) + '%', 'Pick rate', 'stat-good') + statCard('clock', s.pph == null ? '-' : s.pph.toFixed(1), 'Pieces / hour', 'stat-good') +
     statCard('timer', s.avgTime == null ? '-' : fmtDur(Math.round(s.avgTime)), 'Avg time / order') + '</div>';
   $('#count').textContent = String(s.n); $('#heroChip').textContent = n0(s.picked) + ' / ' + n0(s.target); $('#repDate').textContent = fmtDate(date);
+  const performance = orderPerformance(orders);
   $('#list').innerHTML = orders.length ? orders.map((o, i) => ({ o, i })).reverse().map(({ o, i }) => {
     const st = statusOf(o.requested, o.found);
     const du = durOf(o);
+    const previous = performance.previousById.get(o.id);
     const tags = [
       o.manual ? '<span class="tag">Added manually</span>' : o.imported ? '<span class="tag">Imported</span>' : '',
-      o.noFour ? '<span class="tag cage">No four-sided cages' + (o.cageOk ? ' &#10003;' : '') + '</span>' : ''
+      o.noFour ? '<span class="tag cage">No four-sided cages' + (o.cageOk ? ' &#10003;' : '') + '</span>' : '',
+      !o.manual && du != null && du === performance.bestDurationSec ? '<span class="tag best-order">Best duration</span>' : '',
+      o.wmsPerf != null && o.wmsPerf === performance.bestWms ? '<span class="tag best-order">Best WMS</span>' : ''
     ].filter(Boolean).join('');
+    const previousDuration = previous ? durOf(previous) : null;
+    const wmsDelta = previous && o.wmsPerf != null && previous.wmsPerf != null ? o.wmsPerf - previous.wmsPerf : null;
+    const comparison = previous ? [
+      du != null && previousDuration != null ? {
+        text: du < previousDuration ? fmtDur(previousDuration - du) + ' faster' : du > previousDuration ? fmtDur(du - previousDuration) + ' slower' : 'Same duration',
+        tone: du < previousDuration ? 'better' : du > previousDuration ? 'worse' : 'same'
+      } : null,
+      wmsDelta != null ? {
+        text: 'WMS ' + (wmsDelta > 0 ? '+' : '') + wmsDelta.toFixed(1) + ' pts',
+        tone: wmsDelta > 0 ? 'better' : wmsDelta < 0 ? 'worse' : 'same'
+      } : null
+    ].filter(Boolean) : [];
     const times = o.startedAt ? `<div class="order-times">
       <span class="time-point"><small>Started</small><b>${esc(fmtOrderTime(o.startedAt))}</b></span>
       ${o.completedAt ? `<span class="time-point"><small>Finished</small><b>${esc(fmtOrderTime(o.completedAt))}</b></span>` : ''}
@@ -437,6 +487,7 @@ function render() {
       <div class="order-head"><div class="order-id"><span class="order-number"><small>ORDER</small><b>#${i + 1}</b></span>${o.store ? `<span class="order-store"><small>STORE</small><b>${esc(o.store)}</b></span>` : ''}</div><span class="pill">${st}</span></div>
       ${tags || o.wmsPerf != null ? `<div class="order-highlights">${tags ? '<div class="order-tags">' + tags + '</div>' : ''}${o.wmsPerf != null ? `<div class="wms-performance"><span>WMS performance</span><b>${o.wmsPerf}%</b></div>` : ''}</div>` : ''}
       ${times}
+      ${comparison.length ? `<div class="order-comparison"><small>vs previous order</small>${comparison.map(item => `<span class="${item.tone}">${item.text}</span>`).join('')}</div>` : ''}
       <div class="om"><span class="metric"><span>Requested</span><b>${o.requested}</b></span><span class="metric"><span>Missing</span><b>${o.missingTotal}</b></span><span class="metric picked"><span>Picked</span><b>${o.found}</b></span></div>
       ${o.missing.length > 1 ? `<div class="order-missing">Missing entries: ${o.missing.join(' + ')}</div>` : ''}
       <div class="acts"><button data-edit="${o.id}" class="icon-button"><svg class="ui-icon" aria-hidden="true"><use href="#i-edit"></use></svg><span>Edit</span></button><button class="del icon-button" data-del="${o.id}"><svg class="ui-icon" aria-hidden="true"><use href="#i-trash"></use></svg><span>Delete</span></button></div></li>`;
@@ -457,9 +508,6 @@ async function saveFields() {
   day.target = Math.max(1, parseInt($('#target').value, 10) || DEFAULT_TARGET);
   const st = $('#start').value, en = $('#end').value;
   const ns = st !== (day.start || '').slice(0, 5) ? st : day.start, ne = en !== (day.end || '').slice(0, 5) ? en : day.end;
-  if ((ns !== day.start || ne !== day.end) && ns && ne && span(secOf(ns), secOf(ne)) < MIN_SHIFT_SEC) {
-    toast('A shift must be at least 6 hours'); await persistDay(); return;
-  }
   day.start = ns; day.end = ne; await persistDay();
 }
 const nowStr = () => new Date().toTimeString().slice(0, 8);
@@ -472,7 +520,7 @@ function renderHeaderStatus() {
   const el = $('#headerStatus');
   if (!el) return;
   if (cur) {
-    const elapsed = Math.max(0, Math.floor((Date.now() - cur.ts) / 1000));
+    const elapsed = Math.floor(elapsedOrderMs(cur) / 1000);
     el.textContent = 'ORDER ' + fmtDur(elapsed);
   } else if (day) {
     const downtime = openDowntime(), breakTime = openBreak();
@@ -527,7 +575,6 @@ async function endShift() {
   if (!day.start || day.end) return;
   if (cur) { toast('Complete or cancel the open order first'); return; }
   if (openBreak() || openDowntime()) { toast('End your break or downtime first'); return; }
-  if (Date.now() < finishAt(day)) { toast('A shift must be at least 6 hours. You can finish from ' + clockHM(finishAt(day)) + '.'); return; }
   if (!confirm('Finish the shift now at ' + nowStr().slice(0, 5) + '?\n\nYou will not be able to add new orders until you reopen it.')) return;
   day.end = nowStr(); await persistDay(); toast('Shift finished ' + day.end.slice(0, 5));
 }
@@ -550,12 +597,20 @@ async function toggleBreak() {
 async function toggleDowntime() {
   const od = openDowntime();
   if (!od && date !== runDate) { toast('Downtime can only be started during a running shift'); return; }
-  if (!od && cur) { toast('Complete or cancel the open order before starting downtime'); return; }
   if (!od && openBreak()) { toast('End your break before starting downtime'); return; }
-  if (od) { od.e = nowStr(); toast('Downtime ended'); }
+  if (od) {
+    od.e = nowStr();
+    if (cur && cur.pauseStartedAt != null) {
+      cur.pausedSec = (cur.pausedSec || 0) + Math.max(0, Math.round((Date.now() - cur.pauseStartedAt) / 1000));
+      delete cur.pauseStartedAt;
+      await saveCur();
+    }
+    toast('Downtime ended');
+  }
   else {
     const reason = $('#downtimeReason').value.trim();
     day.downtimes.push({ s: nowStr(), e: '', reason });
+    if (cur) { cur.pauseStartedAt = Date.now(); await saveCur(); }
     $('#downtimeReason').value = '';
     toast('Downtime started');
   }
@@ -563,9 +618,10 @@ async function toggleDowntime() {
 }
 const curMissing = () => cur ? cur.parts.reduce((x, y) => x + y, 0) : 0;
 const saveCur = () => q('meta', 'readwrite', s => cur ? s.put({ k: 'current', v: cur }) : s.delete('current'));
-const finishAt = d => startMs(d) + MIN_SHIFT_SEC * 1000;
-const clockHM = ms => new Date(ms).toTimeString().slice(0, 5);
 const canReopen = () => !!day && !!day.start && !!day.end && isLive(Object.assign({}, day, { end: '' })) && (!runDate || runDate === date);
+function canFinishShift(workday, hasOrder, hasBreak, hasDowntime) {
+  return !!workday && !!workday.start && !workday.end && !hasOrder && !hasBreak && !hasDowntime;
+}
 const canOrder = () => !cur && !!day && date === runDate && !!day.start && !day.end && !openBreak() && !openDowntime();
 async function refreshRun() {
   const ds = await q('days', 'readonly', s => s.getAll());
@@ -638,9 +694,9 @@ function shiftControls() {
   if (!day) return;
   const started = !!day.start, finished = !!day.end, ob = openBreak(), od = openDowntime();
   $('#startShift').disabled = !(!started && date === ymd(new Date()) && !runDate && isScheduledWorkday(date, preferences.workingDays));
-  $('#endShift').disabled = !(started && !finished && !cur && !ob && !od && Date.now() >= finishAt(day));
+  $('#endShift').disabled = !canFinishShift(day, !!cur, !!ob, !!od);
   $('#breakBtn').disabled = !(date === runDate || ob) || (!ob && (!!cur || !!od));
-  $('#downtimeBtn').disabled = !(date === runDate || od) || (!od && (!!cur || !!ob));
+  $('#downtimeBtn').disabled = !(date === runDate || od) || (!od && !!ob);
   $('#start').disabled = !started; $('#end').disabled = !started;
   $('#reopenBtn').hidden = !(finished && canReopen());
 }
@@ -667,12 +723,19 @@ function renderCur() {
   if (document.activeElement !== $('#wms')) $('#wms').value = cur.wms || '';
   if (document.activeElement !== $('#pStore')) $('#pStore').value = cur.store || '';
   updateCurWarn();
-  $('#pNote').textContent = cur.date !== date ? 'This order belongs to ' + fmtDate(cur.date, true) + '.' : '';
+  const notes = [];
+  if (cur.date !== date) notes.push('This order belongs to ' + fmtDate(cur.date, true) + '.');
+  if (openDowntime()) notes.push('Order timer paused while downtime is recorded.');
+  $('#pNote').textContent = notes.join(' ');
   tick();
 }
 function tick() {
   renderHeaderStatus();
-  if (cur) { $('#pTimer').textContent = fmtDur(Math.max(0, Math.floor((Date.now() - cur.ts) / 1000))); $('#openChip').textContent = $('#pTimer').textContent; }
+  if (cur) {
+    $('#pTimer').textContent = fmtDur(Math.floor(elapsedOrderMs(cur) / 1000));
+    $('#openChip').textContent = $('#pTimer').textContent;
+    $('#confirm').disabled = !!openDowntime();
+  }
   if (!day) return;
   shiftControls();
   const ob = openBreak(), od = openDowntime(), L = $('#bLive'), DL = $('#dLive');
@@ -684,8 +747,7 @@ function tick() {
   let note = ws != null && ws > 0 ? (day.end ? 'Net working time ' : 'Working time so far ') + fmtHM(ws) + '.' : (day.start ? '' : startHint());
   if (cur && day.start && !day.end) note += (note ? ' ' : '') + 'Complete or cancel the open order before finishing the shift.';
   if (day.start && !day.end) {
-    if (Date.now() < finishAt(day)) note += (note ? ' ' : '') + 'You can finish the shift from ' + clockHM(finishAt(day)) + ' (6 hours after the start).';
-    else if (ob || od) note += (note ? ' ' : '') + 'End your break or downtime before finishing the shift.';
+    if (ob || od) note += (note ? ' ' : '') + 'End your break or downtime before finishing the shift.';
   }
   $('#shiftNote').textContent = note;
   $('#sumStat').textContent = ob ? 'On break' : od ? 'Downtime' : day.start && !day.end ? 'Shift running' : day.end ? 'Shift done' : '';
@@ -713,6 +775,7 @@ async function editEntry(i, n) {
 }
 async function delEntry(i) { cur.parts.splice(i, 1); await saveCur(); renderCur(); $('#pErr').textContent = ''; }
 async function completeOrder() {
+  if (openDowntime()) { toast('End downtime before completing this order'); return; }
   const w = parseWms($('#wms').value);
   if (w.err) { $('#pErr').textContent = w.err; return; }
   const restricted = isRestricted(cur.store, curList());
@@ -721,6 +784,7 @@ async function completeOrder() {
   const m = curMissing();
   if (m === cur.requested && !confirm('Everything is missing. Complete this order as NO STOCK?')) return;
   const now = Date.now(), o = { date: cur.date, requested: cur.requested, missing: cur.parts.slice(), ts: now, startedAt: cur.ts, completedAt: now };
+    if (cur.pausedSec) o.pausedSec = cur.pausedSec;
   if (w.v != null) o.wmsPerf = w.v;
   if (cur.store) o.store = cleanStore(cur.store);
   if (restricted) { o.noFour = true; o.cageOk = !!cur.cageOk; }
@@ -795,9 +859,8 @@ async function exportBackup() {
     q('days', 'readonly', s => s.getAll()),
     q('meta', 'readonly', s => s.getAll())
   ]);
-  const normalizedMeta = meta.map(record => record.k === 'preferences' ? { ...record, v: normalizePreferences(record.v) } : record);
+  const normalizedMeta = upsertMetaRecord(meta.map(record => record.k === 'preferences' ? { ...record, v: normalizePreferences(record.v) } : record), { k: 'lastBackupExport', v: exportedAt });
   await q('meta', 'readwrite', s => s.put({ k: 'lastBackupExport', v: exportedAt }));
-  normalizedMeta.push({ k: 'lastBackupExport', v: exportedAt });
   download(`pick-track-backup-${ymd(new Date())}.csv`, createBackupCsv({ orders, days, meta: normalizedMeta }, exportedAt));
   renderBackupStatus(exportedAt);
 }

@@ -65,7 +65,7 @@ Keep the app version in `package.json` and `APP_VERSION` in `app.js` aligned. In
 The PickTrack Green Navigation Logo is used in the header and Reports section. Its navigation mark is used for the Home Screen icons (`icon-192.png`, `icon-512.png`, `apple-touch-icon.png`). The app colours follow the logo: lime green `#a6c141` with a deep green header and summary card.
 
 ## WMS performance
-While an order is open you can type the performance percentage the WMS shows for it (optional). It is stored with the order, shown on the order card and in the full-data backup and daily report, and can be edited later. It is kept separate: the app's own pick rate, target and pieces-per-hour figures never use it.
+While an order is open you can type the performance percentage the WMS shows for it (optional). It is stored with the order, shown on the order card and in the full-data backup and daily report, and can be edited later. Completed order cards mark the best duration and highest WMS separately, and compare both measures with the previous completed order when values are available. WMS performance is kept separate: the app's own pick rate, target and pieces-per-hour figures never use it.
 
 ## Order sections
 Only one of the two order cards is active at a time. With no open order, Start order is active and the ORDER OPEN card is greyed out. While an order is open, the ORDER OPEN card is active and Start order is greyed out until you complete or cancel it.
@@ -77,7 +77,7 @@ The report includes shift start and end times, working time, every break and dow
 - Each day has one shift. Start shift can be pressed once per day (for today only). Finish shift records the end and can only be pressed while the shift is running and no order is open.
 - A new shift can only be started on a scheduled workday. Change the weekly schedule in Profile & Settings; this does not stop an existing shift or prevent adding missed orders.
 - Orders can only be started during a running shift, outside a break or downtime. When no shift is running for today, a banner above the order card has a Start shift now button. Before the shift starts, or after it is finished, the Start order card is greyed out and a message explains why.
-- Breaks and downtime can only be started during a running shift; they cannot overlap each other or an open order.
+- Breaks and downtime can only be started during a running shift and cannot overlap each other. A break still requires no open order. Downtime may be started during an open order; the order timer pauses until downtime ends, and the pause is excluded from that order's duration.
 - The Start and Finish time boxes are locked until the shift has been started. They stay editable afterwards for corrections. Clearing the Finish box re-opens a finished shift if it was finished by mistake.
 - A shift that runs past midnight stays attached to the day it started on, and the app opens on that day while the shift is running. A shift left unfinished for more than 14 hours no longer blocks the next day's shift; open that day and enter its finish time.
 - All counters (summary card, order list, reports, History, weekly totals) follow the selected date. Orders, breaks, downtime, and times are always saved against the shift date.
@@ -86,10 +86,10 @@ The report includes shift start and end times, working time, every break and dow
 Every section can be folded and unfolded by tapping its title. The section in use opens by itself: Start new order is open while you can start an order, Open order opens when you start one, and Target and working time opens when the shift has not been started. After that your own folding is respected until the situation changes (for example an order is opened or completed).
 
 ## Finishing a shift, mistakes and missed orders
-- **Six-hour minimum:** Finish shift stays locked until 6 hours after the start. A line under the buttons shows when it unlocks. The Finish time box also refuses a shift shorter than 6 hours.
+- **Early finish:** Finish shift can be recorded whenever the shift is running, provided there is no open order, break, or downtime. Finishing asks for confirmation. The editable Finish time accepts shorter shifts.
 - **No accidental finish:** Finish shift is locked while a break or downtime is running, and asks for confirmation before finishing.
 - **Reopen shift:** if a shift was finished by mistake, press Reopen shift (in the message above the order card, or in Target and working time) to continue adding orders. It is available while the shift is still within its normal running window (14 hours from the start).
-- **Add missed orders:** under Orders, enter one order per line in this order: requested, total missing, optional WMS %, optional store. For example, `25 3 96.5 04521` includes WMS and store; use `40 0 - 07123` when WMS was not recorded but the store is known. Store numbers keep leading zeros. Works for any day up to today, even without a shift. These orders count in every total and report, are tagged "Added manually", and are included in the full-data backup. They have no timer, so they are left out of the average time per order.
+- **Add missed orders:** under Orders, enter requested, total missing, optional store, WMS %, and optional start/finish times in the form. Store numbers keep leading zeros. Works for any day up to today, even without a shift. These orders count in every total and report, are tagged "Added manually", and are included in the full-data backup. They are left out of average time per order.
 
 ## Store numbers and four-sided cages (all optional)
 - **Store number:** enter it when you start an order (and edit it later while the order is open). It shows on the order card and is included in the full-data backup.
